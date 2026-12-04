@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -30,6 +31,7 @@ class EditorPageTest(unittest.TestCase):
         # The page talks only to the server that served it, through relative /api paths.
         self.assertNotRegex(page, r'fetch\(\s*["\']https?://')
         self.assertIn("/api/playbooks", page)
+        self.assertNotIn("/api/remote", page)
 
 
 class EditorServerTest(unittest.TestCase):
@@ -99,6 +101,54 @@ class EditorServerTest(unittest.TestCase):
         self.assertIn("#token=-aaa", payload["url"])
         base = payload["url"].split("/#")[0]
         self.assertEqual(self.request(base, "/api/stamp", token="-" + "a" * 31)[0], 200)
+
+    def test_automations_start_locally_without_the_remote_routes(self):
+        base, token, _ = self.start()
+        for path in ("/api/remote", "/api/remote/open"):
+            with self.subTest(path=path):
+                self.assertEqual(self.request(base, path, token)[0], 404)
+                self.assertEqual(self.request(base, path, token, {"action": "start"})[0], 404)
+
+        def automation(body=None):
+            status, result = self.request(base, "/api/automations", token, body)
+            self.assertEqual(status, 200)
+            result = json.loads(result)
+            self.assertTrue(result["ok"], result)
+            return result
+
+        self.assertFalse(automation()["running"])
+        folder = self.root / "project"
+        folder.mkdir()
+        result = automation({"action": "create", "data": {
+            "name": "Test local scheduler", "prompt": "Review", "agent": "codex",
+            "projects": [str(folder)], "enabled": False,
+        }})
+        automation_id = result["automations"][0]["id"]
+        folder.rmdir()  # The queue is exercised without starting a real agent.
+        sys.path.insert(0, str(SCRIPT.parent))
+        from automations import Automations
+        from automation_service import scheduler_lock, stop
+        from remote_jobs import task_store_home
+        home = task_store_home(self.policy)
+        Automations(home).request_run(automation_id)
+        try:
+            self.assertTrue(automation({"action": "start-scheduler"})["running"])
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:
+                runs = automation({"action": "runs", "id": automation_id})["runs"]
+                if runs[0]["status"] == "skipped_unavailable":
+                    break
+                time.sleep(.1)
+            self.assertEqual([item["status"] for item in runs], ["skipped_unavailable"])
+            self.assertFalse(automation({"action": "stop-scheduler"})["running"])
+        finally:
+            stop(home)
+            deadline = time.monotonic() + 4
+            while time.monotonic() < deadline:
+                with scheduler_lock(home) as acquired:
+                    if acquired:
+                        break
+                time.sleep(.1)
 
     def test_lists_the_agent_clis_on_the_computer(self):
         base, token, _ = self.start()

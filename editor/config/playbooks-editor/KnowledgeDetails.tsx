@@ -39,12 +39,16 @@ export function NoteReading({
 
 export function ConversationReading({
   conversation,
+  continuing,
+  onContinueChange,
   onOpen,
   onSaved,
   onOpenNote,
   onDeleted
 }: {
   conversation: ConversationDetail
+  continuing: boolean
+  onContinueChange: (open: boolean) => void
   onOpen: (id: string) => void
   onSaved: (detail: ConversationDetail) => void
   onOpenNote: (id: string) => void
@@ -64,7 +68,6 @@ export function ConversationReading({
   const hasOlder = paged?.hasOlder ?? conversation.hasOlder
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [continuing, setContinuing] = useState(false)
   const continuationId = useId()
   const links = [
     { label: t('Continuação de', 'Continuation of'), refs: conversation.previous },
@@ -162,7 +165,7 @@ export function ConversationReading({
           className={styles.button}
           aria-expanded={continuing}
           aria-controls={continuing ? continuationId : undefined}
-          onClick={() => setContinuing((value) => !value)}
+          onClick={() => onContinueChange(!continuing)}
         >
           <ArrowUpRight size={15} aria-hidden="true" />
           {t('Continuar em', 'Continue in')}
@@ -173,7 +176,7 @@ export function ConversationReading({
           id={continuationId}
           conversation={conversation}
           onClose={() => {
-            setContinuing(false)
+            onContinueChange(false)
             continueButton.current?.focus()
           }}
         />

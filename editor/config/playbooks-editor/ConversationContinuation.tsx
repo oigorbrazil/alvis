@@ -89,6 +89,7 @@ export function ConversationContinuation({
       <label>
         <span id={`${id}-destination`}>{t('IA de destino', 'Destination AI')}</span>
         <select
+          autoFocus
           aria-labelledby={`${id}-destination`}
           value={selected}
           onChange={(event) => setSelected(event.target.value)}

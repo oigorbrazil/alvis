@@ -220,6 +220,28 @@ class ChatMemoryTest(unittest.TestCase):
         self.assertEqual(claude_ancestors(bucket / f"{b}.jsonl", b), [a])
         self.assertEqual(claude_ancestors(bucket / "missing.jsonl", b), [])
 
+    def test_claude_joins_a_continuation_already_captured_before_its_lineage(self):
+        a, b = SESSIONS["a"], SESSIONS["b"]
+        bucket = self.claude_transcripts(b=[])
+        transcript = bucket / f"{b}.jsonl"
+        origin = self.memory.save("claude", a, "/repo", [{"id": "1", "role": "user", "content": "Primeiro"}])
+        self.memory.checkpoint(origin, "Andamento original", "Continuar")
+        event = {"hook_event_name": "UserPromptSubmit", "session_id": b,
+                 "transcript_path": str(transcript), "cwd": "/repo", "turn_id": "2", "prompt": "Segundo"}
+        capture_hook(self.memory, "claude", event)
+        self.assertEqual(conversation_index(self.memory, "", "", 0)["count"], 2)
+
+        transcript.write_text(json.dumps({"type": "derived-from", "sessions": [
+            {"type": "claude_code_session", "id": a, "via": "compact"}
+        ]}) + "\n", encoding="utf-8")
+        capture_hook(self.memory, "claude", {**event, "turn_id": "3", "prompt": "Terceiro"})
+        capture_hook(self.memory, "claude", {**event, "turn_id": "3", "prompt": "Terceiro"})
+
+        self.assertEqual(conversation_index(self.memory, "", "", 0)["count"], 1)
+        detail = conversation(self.memory, origin, 0)
+        self.assertEqual([row["content"] for row in detail["messages"]], ["Primeiro", "Segundo", "Terceiro"])
+        self.assertEqual(detail["checkpoint"]["summary"], "Andamento original")
+
     def test_rename_applies_to_the_chat_and_can_restore_the_updated_native_title(self):
         source_id = "fad6f65b-5244-4bdf-b36b-0f4fa2d731e9"
         first = self.memory.save("codex", source_id, "/repo", [], title="Nome capturado")
@@ -263,7 +285,8 @@ class ChatMemoryTest(unittest.TestCase):
             library = KnowledgeLibrary()
             request = {"kind": "memory", "action": "delete", "id": alias}
             self.assertFalse(library.action(request)["ok"])
-            self.assertEqual(conversation_index(self.memory, "", "", 0)["count"], 2)
+            entry = conversation_index(self.memory, "", "", 0)["entries"][0]
+            self.assertEqual({entry["id"], *(row["id"] for row in entry["related"])}, {first, child})
             self.assertTrue(library.action({**request, "confirm": True})["ok"])
             self.assertTrue(library.action({**request, "confirm": True})["ok"])
         self.assertEqual([row["id"] for row in conversation_index(self.memory, "", "", 0)["entries"]], [child])
@@ -326,6 +349,77 @@ class ChatMemoryTest(unittest.TestCase):
         self.assertEqual(followup[0]["title"], "Confira os testes")
         with self.assertRaisesRegex(brain.BrainError, "anterior inválida"):
             self.memory.checkpoint(origin, "Resumo", "Passo", parent=child)
+
+    def test_memory_index_groups_linked_chats_before_paginating_and_keeps_same_titles_separate(self):
+        first = self.memory.save("claude", "original", "/repo", [
+            {"id": "1", "role": "user", "content": "Palavra antiga"}], title="Revisão")
+        second = self.memory.save("codex", "follow-up", "/repo", [
+            {"id": "2", "role": "user", "content": "Retomar"}], title="Revisão")
+        self.memory.checkpoint(second, "Andamento", "Testar", parent=first)
+        other = self.memory.save("codex", "separate", "/repo", [], title="Revisão")
+        with mock.patch("knowledge_library.PAGE_SIZE", 1):
+            latest = conversation_index(self.memory, project_key("/repo"), "", 0)
+            linked = conversation_index(self.memory, project_key("/repo"), "", 1)
+            search = conversation_index(self.memory, project_key("/repo"), "Palavra antiga", 0)
+        self.assertEqual((latest["count"], latest["total"], latest["groups"][0]["count"]), (2, 2, 2))
+        self.assertEqual([row["id"] for row in latest["entries"]], [other])
+        self.assertEqual(linked["entries"][0]["id"], second)
+        self.assertEqual([row["id"] for row in linked["entries"][0]["related"]], [first])
+        self.assertEqual(search["total"], 1)
+        self.assertEqual(search["entries"][0]["id"], first)
+        self.assertEqual([row["id"] for row in search["entries"][0]["related"]], [second])
+
+    def test_memory_projects_show_recent_activity_and_provider_filters_keep_cross_chat_links(self):
+        (self.root / "00-Inbox").mkdir()
+        original = self.memory.save("claude", "origin", "/old", [
+            {"id": "1", "role": "user", "content": "Buscar no projeto antigo"}], title="Revisão")
+        child = self.memory.save("codex", "child", "/new", [], title="Revisão")
+        self.memory.checkpoint(child, "Continuação", "Testar", parent=original)
+        other = self.memory.save("codex", "separate", "/old", [], title="Revisão")
+        with mock.patch.object(brain, "brain_path", return_value=self.root):
+            library = KnowledgeLibrary()
+            listing = {"kind": "memory", "action": "list"}
+            home = library.action({**listing, "projectsOnly": True})["value"]
+            self.assertEqual(home["entries"], [])
+            self.assertEqual([row["label"] for row in home["groups"]], ["old", "new"])
+            self.assertTrue(home["groups"][0]["updated"])
+            old_project = project_key("/old")
+            view = library.action({**listing, "group": old_project, "provider": "claude"})["value"]
+            self.assertEqual(view["providers"], ["claude", "codex"])
+            self.assertEqual([entry["id"] for entry in view["entries"]], [original])
+            self.assertEqual([(link["id"], link["direction"]) for link in view["entries"][0]["links"]],
+                             [(child, "next")])
+            self.assertEqual(view["total"], 1)
+            codex = library.action({**listing, "group": old_project, "provider": "codex"})["value"]
+            self.assertEqual([entry["id"] for entry in codex["entries"]], [other])
+            search = library.action({**listing, "projectsOnly": True, "query": "projeto antigo"})["value"]
+            self.assertEqual([entry["id"] for entry in search["entries"]], [original])
+
+    def test_active_projects_group_subfolders_and_preserve_history_search(self):
+        project = self.root / "sites"
+        subtree = project / "community"
+        old = self.root / "sites-archive"
+        claude = self.memory.save("claude", "community", str(subtree), [], title="Community")
+        codex = self.memory.save("codex", "sites", str(project), [], title="Sites")
+        archived = self.memory.save("codex", "archived", str(old), [], title="Archived task")
+        settings = self.root / "memory-projects.json"
+        settings.write_text(json.dumps([{"path": project.as_posix(), "label": "sites"}]), encoding="utf-8")
+        library = KnowledgeLibrary(self.root / "policy.json")
+        listing = {"kind": "memory", "action": "list"}
+        with mock.patch.object(brain, "brain_path", return_value=self.root):
+            projects = library.action({**listing, "projectsOnly": True})["value"]["groups"]
+            self.assertEqual([(p["label"], p["count"], p.get("active", False)) for p in projects],
+                             [("sites", 2, True), ("sites-archive", 1, False)])
+            view = library.action({**listing, "group": projects[0]["id"]})["value"]
+            self.assertEqual(view["providers"], ["claude", "codex"])
+            self.assertEqual({(p["id"], p["group"]) for p in view["entries"]},
+                             {(claude, "sites"), (codex, "sites")})
+            filtered = library.action({**listing, "group": projects[0]["id"], "provider": "claude"})["value"]
+            self.assertEqual([p["id"] for p in filtered["entries"]], [claude])
+            search = library.action({**listing, "query": "Archived task"})["value"]
+            self.assertEqual([p["id"] for p in search["entries"]], [archived])
+            detail = library.action({"kind": "memory", "action": "read", "id": claude})["value"]
+            self.assertEqual(detail["project"], str(subtree))
 
     def test_saved_decision_links_to_source_conversation(self):
         (self.root / "00-Inbox").mkdir()

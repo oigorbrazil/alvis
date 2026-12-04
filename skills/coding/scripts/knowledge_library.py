@@ -4,6 +4,7 @@ import argparse
 from collections import Counter
 from datetime import datetime, timezone
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -13,7 +14,8 @@ import sys
 import threading
 
 import brain
-from chat_memory import AUTOMATIC_TITLE, CONVERSATION_POSITIONS, DISPLAY_TITLE, ChatMemory, atomic_text, conversation_parts, saved_checkpoints
+from chat_memory import (AUTOMATIC_TITLE, CONVERSATION_POSITIONS, DISPLAY_TITLE, ChatMemory, atomic_text,
+                         conversation_parts, project_key, saved_checkpoints)
 from reminder_store import reminders
 from second_brain_review import review_transaction, snapshot
 
@@ -198,35 +200,139 @@ def memory_switch(memory, exists, on):
     return {"enabled": False}
 
 
-def conversation_index(memory, group, query, page):
+def active_memory_projects(settings):
+    """Read optional local display preferences without changing captured project paths."""
+    if settings is None:
+        return {}
+    try:
+        items = json.loads(settings.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    projects = {}
+    for item in items if isinstance(items, list) else ():
+        if not isinstance(item, dict):
+            continue
+        path, label = item.get("path"), item.get("label")
+        if isinstance(path, str) and Path(path).is_absolute():
+            scope = project_key(path)
+            if scope:
+                projects[scope] = {"path": path, "label": (
+                    label.strip() if isinstance(label, str) else "") or Path(path).name or path}
+    return projects
+
+
+def conversation_index(memory, group, query, page, provider="", projects_only=False, active_projects=None):
+    active_projects = active_projects or {}
+    roots = sorted(active_projects, key=len, reverse=True)
+
+    def scope_for(path):
+        key = project_key(path)
+        if not key or not roots:
+            return key
+        normalized = os.path.normpath(key)
+        return next((root for root in roots if normalized == root or normalized.startswith(root + os.sep)), key)
+
+    def label_for(path, scope):
+        active = active_projects.get(scope)
+        return active["label"] if active else Path(path).name or "Geral"
+
     with memory.connect() as db:
-        groups = db.execute("""SELECT scope AS id, min(project) AS project, count(*) AS count
-            FROM (SELECT project_key(project) AS scope, min(project) AS project
-                  FROM sessions GROUP BY scope,agent,source_session)
-            GROUP BY scope ORDER BY project COLLATE NOCASE""").fetchall()
-        where = f"""(? = '' OR project_key(s.project) = ?) AND
+        db.create_function("memory_scope", 1, scope_for, deterministic=True)
+        db.execute("BEGIN")
+        where = f"""(? = '' OR memory_scope(s.project) = ?) AND (? = '' OR s.agent = ?) AND
             (? = '' OR instr(lower(({DISPLAY_TITLE}) || ' ' || ({AUTOMATIC_TITLE}) || ' ' || s.summary || ' ' || s.agent), lower(?)) > 0
              OR EXISTS (SELECT 1 FROM messages m WHERE m.session_id=s.id AND instr(lower(m.content), lower(?)) > 0))"""
-        params = (group, "" if group == "@general" else group, query, query, query)
-        matched = f"""WITH matched AS (
-            SELECT s.*, ROW_NUMBER() OVER (PARTITION BY s.agent,s.source_session ORDER BY s.updated DESC,s.id) AS rank
-            FROM sessions s WHERE {where})"""
-        total = db.execute(matched + " SELECT count(*) FROM matched WHERE rank=1", params).fetchone()[0]
-        count = db.execute("SELECT count(*) FROM (SELECT 1 FROM sessions GROUP BY agent,source_session)").fetchone()[0]
-        rows = db.execute(matched + f""" SELECT s.id,{DISPLAY_TITLE} AS title,s.agent,result.updated,
-            result.project AS path,project_key(result.project) AS scope,
-            (SELECT count(DISTINCT m.event_id) FROM messages m JOIN sessions part ON m.session_id=part.id
-                WHERE part.agent=s.agent AND part.source_session=s.source_session) AS messages
-            FROM matched result JOIN sessions s ON s.id=(
-                SELECT origin.id FROM sessions origin WHERE origin.agent=result.agent
-                AND origin.source_session=result.source_session ORDER BY origin.created,origin.id LIMIT 1)
-            WHERE result.rank=1 ORDER BY result.updated DESC,s.id LIMIT ? OFFSET ?""",
-            (*params, PAGE_SIZE, page * PAGE_SIZE)).fetchall()
+        params = (group, "" if group == "@general" else group, provider, provider, query, query, query)
+        rows = db.execute(f"""SELECT s.id,s.agent,s.source_session,s.created,s.updated,s.parent,s.project,
+            memory_scope(s.project) AS scope, CASE WHEN {where} THEN 1 ELSE 0 END AS matches
+            FROM sessions s ORDER BY s.updated DESC,s.id""", params).fetchall()
+        origins = {}
+        session_keys = {}
+        for row in rows:
+            key = (row["agent"], row["source_session"])
+            session_keys[row["id"]] = key
+            origin = origins.get(key)
+            if origin is None or (row["created"], row["id"]) < (origin["created"], origin["id"]):
+                origins[key] = row
+
+        # Explore explicit handoff links between native chats. The canonical session ids still
+        # address each chat independently for reading, renaming and deletion.
+        neighbors = {key: set() for key in origins}
+        predecessors = {}
+        successors = {}
+        for row in rows:
+            previous = session_keys.get(row["parent"])
+            current = session_keys[row["id"]]
+            if previous is not None and previous != current:
+                neighbors[previous].add(current)
+                neighbors[current].add(previous)
+                if previous[0] != current[0]:
+                    predecessors.setdefault(current, {})[previous] = None
+                    successors.setdefault(previous, {})[current] = None
+        threads = {}
+        for key, origin in sorted(origins.items(), key=lambda item: (item[1]["created"], item[1]["id"])):
+            pending = [key] if key not in threads else []
+            while pending:
+                connected = pending.pop()
+                if connected not in threads:
+                    threads[connected] = origin["id"]
+                    pending.extend(neighbors[connected])
+
+        matching = {}
+        in_scope = {}
+        scopes = {}
+        projects = {}
+        providers = set()
+        for row in rows:
+            key = session_keys[row["id"]]
+            thread = threads[key]
+            scope = row["scope"]
+            scopes.setdefault(scope, set()).add(thread)
+            projects.setdefault(scope, row)
+            if not group or (scope or "@general") == group:
+                in_scope.setdefault(thread, {}).setdefault(key, row)
+                providers.add(row["agent"])
+            if row["matches"]:
+                matching.setdefault(key if provider else thread, row)
+
+        def entry(row):
+            key = session_keys[row["id"]]
+            identity = origins[key]["id"]
+            title, messages = db.execute(f"""SELECT {DISPLAY_TITLE},
+                (SELECT count(DISTINCT m.event_id) FROM messages m JOIN sessions part ON m.session_id=part.id
+                 WHERE part.agent=s.agent AND part.source_session=s.source_session)
+                FROM sessions s WHERE s.id=?""", (identity,)).fetchone()
+            return {"id": identity, "title": title, "agent": row["agent"], "updated": row["updated"],
+                    "path": row["project"], "scope": row["scope"], "group": label_for(row["project"], row["scope"]),
+                    "messages": messages}
+
+        entries = []
+        if not projects_only:
+            for row in list(matching.values())[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]:
+                primary = entry(row)
+                key = session_keys[row["id"]]
+                if provider:
+                    primary["links"] = [
+                        {**entry(origins[related]), "direction": direction}
+                        for direction, lookup in (("next", successors), ("previous", predecessors))
+                        for related in lookup.get(key, ())
+                    ]
+                else:
+                    thread = threads[key]
+                    primary["threadId"] = thread
+                    primary["related"] = [entry(other) for other_key, other in in_scope[thread].items()
+                                          if other_key != key]
+                entries.append(primary)
+    groups = [{"id": scope, **project, "active": True, "count": len(scopes.get(scope, ())),
+               "updated": projects[scope]["updated"] if scope in projects else None}
+              for scope, project in active_projects.items()]
+    groups.extend({"id": scope or "@general", "label": label_for(row["project"], scope),
+                   "count": len(scopes[scope]), "path": row["project"], "updated": row["updated"]}
+                  for scope, row in projects.items() if scope not in active_projects)
     return {
-        "groups": [{"id": group_row["id"] or "@general", "label": Path(group_row["project"]).name or "Geral",
-                    "count": group_row["count"], "path": group_row["project"]} for group_row in groups],
-        "count": count, "total": total,
-        "entries": [{**dict(row), "group": Path(row["path"]).name or "Geral"} for row in rows],
+        "groups": groups,
+        "count": len(set(threads.values())), "total": len(matching), "entries": entries,
+        "providers": sorted(providers, key=str.casefold),
     }
 
 
@@ -296,6 +402,7 @@ class KnowledgeLibrary:
     def __init__(self, policy_path=None):
         self.write_lock = threading.Lock()
         self.review_database = policy_path.parent / "second-brain-review.sqlite3" if policy_path else None
+        self.memory_projects = policy_path.parent / "memory-projects.json" if policy_path else None
 
     def action(self, request):
         try:
@@ -330,7 +437,13 @@ class KnowledgeLibrary:
             group, query = str(request.get("group", ""))[:4096], str(request.get("query", ""))[:300].strip()
             result = {"entries": [], "groups": [], "total": 0, "count": 0}
             if exists and enabled:
-                result = note_index(root, group, query, page) if kind == "notes" else conversation_index(memory, group, query, page)
+                if kind == "notes":
+                    result = note_index(root, group, query, page)
+                else:
+                    provider = str(request.get("provider", ""))[:150] if group else ""
+                    projects_only = request.get("projectsOnly") is True and not (group or query)
+                    result = conversation_index(memory, group, query, page, provider, projects_only,
+                                                active_projects=active_memory_projects(self.memory_projects))
             return {**result, "path": str(directory), "exists": exists, "enabled": enabled, "pageSize": PAGE_SIZE}
         if kind == "memory" and action == "switch":
             return memory_switch(memory, exists, request.get("enabled"))

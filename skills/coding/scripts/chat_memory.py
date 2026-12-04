@@ -335,11 +335,6 @@ class ChatMemory:
                 (summary, next_step, state, stamp, parent, parent, session_id))
             self.render(db, session_id)
 
-    def knows(self, agent, source):
-        with self.connect() as db:
-            return conversation_of(db, agent, source) != source or db.execute(
-                "SELECT 1 FROM sessions WHERE agent=? AND source_session=? LIMIT 1", (agent, source)).fetchone() is not None
-
     def join(self, agent, source, earlier):
         """Moves the conversations of `earlier` sessions into `source`'s, the newest part of the same chat."""
         joined = 0
@@ -494,7 +489,8 @@ def capture_hook(memory, agent, event):
             path = Path(event.get("transcript_path") or "__missing_transcript__").expanduser()
             boundary = str(path.stat().st_size) if path.is_file() else uuid.uuid4().hex
             event_id = digest(str(path) + boundary + prompt)
-        if agent == "claude" and event.get("transcript_path") and not memory.knows(agent, str(source)):
+        if agent == "claude" and event.get("transcript_path"):
+            # Claude may write the continuation header after the first captured prompt.
             earlier = claude_ancestors(Path(event["transcript_path"]).expanduser(), str(source))
             if earlier:
                 memory.join(agent, str(source), earlier)

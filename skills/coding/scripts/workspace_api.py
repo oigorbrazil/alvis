@@ -1,4 +1,4 @@
-"""Local editor operations over the same task store as the remote panel."""
+"""Local editor operations over the persisted task store."""
 
 from pathlib import Path
 import re
@@ -7,7 +7,7 @@ import threading
 
 import orchestrate as runner
 from chat_memory import BrainError, ChatMemory, project_key
-from remote_jobs import RemoteError, RemoteJobs
+from remote_jobs import RemoteError, RemoteJobs, task_store_home
 from workspace_playbook import playbook_options
 from workspace_projects import WorkspaceProjectError, WorkspaceProjects
 
@@ -28,7 +28,7 @@ class WorkspaceApi:
         allowed = {row["id"]: row["path"] for row in projects if row["available"]}
         if self.jobs is None:
             self.jobs = RemoteJobs({
-                "projects": allowed, "state_dir": str(self.policy.parent / "remote-control"),
+                "projects": allowed, "state_dir": str(task_store_home(self.policy)),
                 "policy_path": str(self.policy), "allow_write": True, "local_accounts": True,
             })
         else:
@@ -55,8 +55,7 @@ class WorkspaceApi:
                 for account in accounts[provider] if account["from"] != "coding-agent"
             ]}
         return {"projects": projects, "sessions": self.jobs.list_sessions(),
-                "playbooks": playbook_options(self.policy), "providers": providers,
-                "remoteConfigured": (self.policy.parent / "remote-control/config.json").is_file()}
+                "playbooks": playbook_options(self.policy), "providers": providers}
 
     def _checkout(self, task):
         root = self.projects.resolve(task["project"])

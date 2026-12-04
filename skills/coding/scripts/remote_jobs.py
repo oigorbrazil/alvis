@@ -20,8 +20,9 @@ class RemoteError(Exception):
     pass
 
 
-def remote_home():
-    return runner.default_policy_path().parent / "remote-control"
+def task_store_home(policy=None):
+    # Keep the original directory so updates retain schedules, job history and project aliases.
+    return (policy or runner.default_policy_path()).resolve().parent / "remote-control"
 
 
 RUNNING = ('starting', 'running', 'stopping')

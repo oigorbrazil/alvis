@@ -48,62 +48,6 @@ export async function libraryCall<T>(
 export const readEditorPlaybooks = (signal = AbortSignal.timeout(15000)) =>
   call<CodingOpusPlaybooks>('/api/playbooks', { signal })
 
-export async function openRemotePanel() {
-  const result = await call<{ status: 'opened' | 'setup-required' | 'unavailable' }>(
-    '/api/remote/open',
-    { method: 'POST', body: '{}' }
-  )
-  return result.status
-}
-
-export type RemoteDevice = {
-  id: string
-  name: string
-  kind: 'pc' | 'phone'
-  created: string
-  paired_by: string | null
-}
-
-export type TailscaleInfo = {
-  installed: boolean
-  running?: boolean
-  host?: string | null
-  serve_path?: string | null
-  suggested?: string | null
-  command?: string | null
-}
-
-export type RemoteStatus = {
-  configured: boolean
-  running: boolean
-  current: boolean
-  port?: number
-  panel_url: string
-  devices: RemoteDevice[]
-  allow_write: boolean
-  panel: boolean
-  projects: { key: string; path: string; exists: boolean }[]
-}
-
-type RemoteResult = { ok: true; remote: RemoteStatus } | { ok: false; error: string }
-
-export const readRemote = () => call<RemoteResult>('/api/remote')
-
-export const remoteAction = (body: {
-  action: 'start' | 'stop' | 'restart' | 'add' | 'remove' | 'write' | 'revoke' | 'panel'
-  path?: string
-  key?: string
-  id?: string
-  address?: string
-  allowWrite?: boolean
-}) => call<RemoteResult>('/api/remote', { method: 'POST', body: JSON.stringify(body) })
-
-export const detectTailscale = () =>
-  call<{ ok: true; tailscale: TailscaleInfo } | { ok: false; error: string }>('/api/remote', {
-    method: 'POST',
-    body: JSON.stringify({ action: 'detect' })
-  })
-
 /** The `window.api.codingOpus` surface the editor reads, served by the skill's local server. */
 export function createCodingOpusApi() {
   return {
@@ -223,12 +167,8 @@ export type AutomationDraft = {
 export type AutomationsState = {
   automations: Automation[]
   running: boolean
-  allowWrite: boolean
-  projects: string[]
-  /** Folder of each allowed project, by key. */
-  projectPaths?: Record<string, string>
-  /** Whether remote control is set up: its service is what runs automations on schedule. */
-  configured?: boolean
+  /** Folder paths for automations saved with older project names. */
+  projectPaths: Record<string, string>
 }
 
 type AutomationsResult = ({ ok: true } & AutomationsState) | { ok: false; error: string }
@@ -236,7 +176,7 @@ type AutomationsResult = ({ ok: true } & AutomationsState) | { ok: false; error:
 export const readAutomations = () => call<AutomationsResult>('/api/automations')
 
 export const automationAction = (body: {
-  action: 'create' | 'edit' | 'remove' | 'run'
+  action: 'create' | 'edit' | 'remove' | 'run' | 'start-scheduler' | 'stop-scheduler'
   id?: string
   data?: Partial<AutomationDraft>
 }) => call<AutomationsResult>('/api/automations', { method: 'POST', body: JSON.stringify(body) })

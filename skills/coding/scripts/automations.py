@@ -1,10 +1,10 @@
 """Scheduled agent tasks for Coding Opus, modeled on Orca automations.
 
-An automation runs a prompt with an agent in one or more allowed remote-control projects (one task
+An automation runs a prompt with an agent in one or more local folders (one task
 per project, each with its own history entry) on a schedule
-(hourly, daily, weekdays, weekly or a 5-field cron). The remote-control service is the host: it
-checks the schedule while it runs and dispatches each run through RemoteJobs, so runs show up as
-tasks in the panel too. A precheck command gates scheduled runs only; "run now" bypasses it.
+(hourly, daily, weekdays, weekly or a 5-field cron). The local scheduler is the host: it
+checks the schedule while it runs and records each run in the automation history.
+A precheck command gates scheduled runs only; "run now" bypasses it.
 A run missed while the service was off runs once if it is still within the grace window, and is
 otherwise recorded as skipped_missed.
 """
@@ -153,7 +153,7 @@ BOOLEAN = ("isolate", "enabled", "reuse_session")
 
 
 class Automations:
-    """Automations and their run history, stored next to the remote-control config."""
+    """Automations and their run history, stored alongside the job history."""
 
     def __init__(self, home, config_reader=None):
         self.home = Path(home)
@@ -177,6 +177,7 @@ class Automations:
                 CREATE INDEX IF NOT EXISTS runs_by_automation ON runs(automation_id, created);
             """)
             # Added with multi-project automations; `project` stays the first one for older readers.
+            db.execute("BEGIN IMMEDIATE")
             if "projects" not in {row[1] for row in db.execute("PRAGMA table_info(automations)")}:
                 db.execute("ALTER TABLE automations ADD COLUMN projects TEXT")
             if "project" not in {row[1] for row in db.execute("PRAGMA table_info(runs)")}:
@@ -498,21 +499,12 @@ def stamp_seconds(now=None):
     return (now or local_now()).replace(microsecond=0).isoformat(timespec="seconds")
 
 
-def run_scheduler(automations, jobs, finished, interval=15):
-    """Host loop for the remote-control service."""
-    while not finished.wait(interval):
-        try:
-            automations.tick(jobs)
-        except Exception as error:  # the service must keep serving the panel
-            print(f"Automation scheduler failed ({type(error).__name__}: {error})", file=sys.stderr, flush=True)
-
-
 # --- CLI ----------------------------------------------------------------------------------------
 
 def main(argv=None):
-    from remote_control import remote_home
+    from remote_jobs import task_store_home
     parser = argparse.ArgumentParser(description="Automações agendadas da Coding Opus")
-    parser.add_argument("--home", type=Path, default=remote_home())
+    parser.add_argument("--home", type=Path, default=task_store_home())
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list")
     for name in ("show", "remove", "run"):
@@ -556,7 +548,7 @@ def main(argv=None):
             result = {"removed": args.id}
         elif args.command == "run":
             result = {"queued": store.request_run(args.id),
-                      "note": "O serviço do controle remoto inicia a execução em até 15 segundos, sem a pré-checagem."}
+                      "note": "Com o agendador local ligado, a execução manual dispensa a pré-checagem."}
         elif args.command == "runs":
             result = store.runs(args.id, args.limit)
         else:

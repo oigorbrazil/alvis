@@ -5,6 +5,8 @@ export type LibraryGroup = {
   label: string
   path?: string
   count: number
+  updated?: string | null
+  active?: boolean
 }
 
 export type LibraryEntry = {
@@ -16,6 +18,9 @@ export type LibraryEntry = {
   tags?: string[]
   agent?: string
   messages?: number
+  threadId?: string
+  related?: LibraryEntry[]
+  links?: (ConversationRef & { direction: 'next' | 'previous' })[]
 }
 
 export type LibraryIndex = {
@@ -27,6 +32,7 @@ export type LibraryIndex = {
   pageSize: number
   groups: LibraryGroup[]
   entries: LibraryEntry[]
+  providers?: string[]
 }
 
 export type NoteDetail = {

@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BookOpen, Layers, MessagesSquare, Radio, Zap } from 'lucide-react'
+import { BookOpen, Layers, MessagesSquare, Zap } from 'lucide-react'
 import { PlaybooksPage } from '../../src/renderer/src/components/settings/coding-opus/playbooks/PlaybooksPage'
 import { KnowledgePage } from './KnowledgePage'
 import { AutomationsPage } from './AutomationsPage'
 import { StartupSplash } from './StartupSplash'
 import { localize as t } from './knowledge-model'
-import { RemotePage } from './RemotePage'
 import { useUpdateCheck } from './UpdateCheck'
 import styles from './Knowledge.module.css'
 
@@ -14,8 +13,7 @@ const APP_VIEWS = [
   { view: 'playbooks', name: 'Playbooks', icon: Layers },
   { view: 'notes', name: 'Second Brain', icon: BookOpen },
   { view: 'memory', name: t('Memória', 'Memory'), icon: MessagesSquare },
-  { view: 'automations', name: t('Automações', 'Automations'), icon: Zap },
-  { view: 'remote', name: t('Controle remoto', 'Remote control'), icon: Radio }
+  { view: 'automations', name: t('Automações', 'Automations'), icon: Zap }
 ] as const
 
 const stampApi = () =>
@@ -148,7 +146,6 @@ export function CodingOpusEditorApp(): React.JSX.Element {
           />
         </div>
         {view === 'automations' ? <AutomationsPage onLoadSettled={onLoadSettled} /> : null}
-        {view === 'remote' ? <RemotePage onLoadSettled={onLoadSettled} /> : null}
         {view === 'notes' || view === 'memory' ? (
           <KnowledgePage
             key={view}

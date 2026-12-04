@@ -29,8 +29,9 @@ from account_management import AccountManager
 from workspace_api import WorkspaceApi
 from knowledge_library import KnowledgeLibrary
 from automations import AutomationError, Automations
-from remote_control import (RemoteError, manage_projects, read_config, remote_status, restart_if_running,
-    revoke_device, server_call, service_action, set_panel_address, tailscale_info)
+import automation_service
+from remote_control import stop_legacy_server
+from remote_jobs import task_store_home
 
 PAGE = Path(__file__).resolve().parent.parent / "assets" / "editor.html"
 MAX_BODY = 1 << 20
@@ -59,67 +60,13 @@ class EditorState:
         self.last_ping = 0.0
         self.started = time.monotonic()
         self.lock = threading.Lock()
-        self.remote_lock = threading.Lock()
+        self.automation_lock = threading.Lock()
         self.picker_lock = threading.Lock()
         self.usage_refresh = UsageRefresh(policy_path)
         self.generator = PlaybookGenerator(policy_path, usage=self.usage_refresh)
         self.account_manager = AccountManager(policy_path)
         self.workspace = WorkspaceApi(policy_path)
         self.library = KnowledgeLibrary(policy_path)
-
-    def remote_home(self) -> Path:
-        return self.policy_path.resolve().parent / "remote-control"
-
-    def open_remote_panel(self) -> Dict[str, str]:
-        """Start the panel and open it on this computer, already paired through a single-use code."""
-        home = self.remote_home()
-        with self.remote_lock:
-            if not (home / "config.json").is_file():
-                return {"status": "setup-required"}
-            try:
-                port = service_action(home, "start")["port"]
-                code = server_call(home, "POST", "/pair/new", {"kind": "pc"})["code"]
-                opened = (isinstance(port, int) and 1024 <= port <= 65535 and isinstance(code, str)
-                          and code.isalnum() and webbrowser.open(f"http://127.0.0.1:{port}/#pair={code}"))
-            except (OSError, ValueError, KeyError, TypeError, RemoteError, webbrowser.Error):
-                opened = False
-        return {"status": "opened" if opened else "unavailable"}
-
-    def remote(self) -> Dict[str, Any]:
-        try:
-            return {"ok": True, "remote": remote_status(self.remote_home())}
-        except (OSError, ValueError, KeyError, RemoteError) as error:
-            return {"ok": False, "error": str(error)}
-
-    def remote_action(self, body: Dict[str, Any]) -> Dict[str, Any]:
-        """Projects, writing and the service, from this computer only (the editor never leaves 127.0.0.1)."""
-        home = self.remote_home()
-        action = body.get("action")
-        with self.remote_lock:
-            try:
-                if action in ("start", "stop"):
-                    if (home / "config.json").is_file():
-                        service_action(home, action)
-                    return {"ok": True, "remote": remote_status(home)}
-                if action == "restart":
-                    restart_if_running(home)
-                    return {"ok": True, "remote": remote_status(home)}
-                if action == "detect":
-                    port = (read_config(home) or {}).get("port", 8769)
-                    return {"ok": True, "tailscale": tailscale_info(port)}
-                if action == "revoke":
-                    revoke_device(home, body.get("id"))
-                    return {"ok": True, "remote": remote_status(home)}
-                if action == "panel":
-                    set_panel_address(home, body.get("address"))
-                    restart_if_running(home)  # origins are read when the panel starts
-                    return {"ok": True, "remote": remote_status(home)}
-                status = manage_projects(home, action, path=body.get("path"), key=body.get("key"),
-                                         allow_write=body.get("allowWrite"))
-                restart_if_running(home)  # the panel reads its projects when it starts
-                return {"ok": True, "remote": {**status, "running": remote_status(home)["running"]}}
-            except (OSError, ValueError, KeyError, RemoteError) as error:
-                return {"ok": False, "error": str(error)}
 
     def updates(self) -> Dict[str, Any]:
         """Compare the installed skill with GitHub (read-only)."""
@@ -154,23 +101,27 @@ class EditorState:
             return {"ok": False, "error": str(error)}
 
     def automations(self) -> Dict[str, Any]:
-        home = self.remote_home()
+        home = task_store_home(self.policy_path)
         try:
-            status = remote_status(home)
-            items = Automations(home).listed()  # their folders are their own; remote control only hosts the schedule
-            return {"ok": True, "automations": items, "running": status["running"], "allowWrite": status["allow_write"],
-                    "configured": status["configured"],
-                    "projects": [project["key"] for project in status["projects"] if project["exists"]],
-                    "projectPaths": {project["key"]: project["path"] for project in status["projects"]}}
-        except (OSError, ValueError, KeyError, RemoteError, AutomationError, sqlite3.Error) as error:
+            store = Automations(home)
+            return {"ok": True, "automations": store.listed(), "running": automation_service.running(home),
+                    "projectPaths": store.config().get("projects", {})}
+        except (OSError, ValueError, AutomationError, sqlite3.Error) as error:
             return {"ok": False, "error": str(error)}
 
     def automation_action(self, body: Dict[str, Any]) -> Dict[str, Any]:
-        """Create, edit, remove, switch, run now or read history. Only from this computer."""
-        home = self.remote_home()
+        """Manage saved schedules, the local scheduler, and execution history."""
+        home = task_store_home(self.policy_path)
         action, automation_id = body.get("action"), body.get("id")
         data = body.get("data") if isinstance(body.get("data"), dict) else {}
         try:
+            if action in ("start-scheduler", "stop-scheduler"):
+                with self.automation_lock:
+                    if action == "start-scheduler":
+                        automation_service.start(self.policy_path)
+                    else:
+                        automation_service.stop(home)
+                return self.automations()
             store = Automations(home)
             if action == "create":
                 store.create(data)
@@ -179,14 +130,14 @@ class EditorState:
             elif action == "remove":
                 store.remove(str(automation_id))
             elif action == "run":
-                if not service_action(home, "status")["running"]:
-                    raise AutomationError("Ligue o serviço na aba Controle remoto: é ele que executa as automações.")
+                if not automation_service.running(home):
+                    raise AutomationError("Ligue o agendador na aba Automações para executar este pedido.")
                 store.request_run(str(automation_id))
             elif action == "runs":
                 return {"ok": True, "runs": store.runs(str(automation_id), 30)}
             else:
                 raise AutomationError("Ação desconhecida.")
-        except (OSError, ValueError, KeyError, TypeError, RemoteError, AutomationError, sqlite3.Error) as error:
+        except (OSError, ValueError, KeyError, TypeError, AutomationError, sqlite3.Error) as error:
             return {"ok": False, "error": str(error)}
         return self.automations()
 
@@ -312,8 +263,6 @@ def make_handler(state: EditorState, port: int):
                     self._json(200, state.models())
                 elif path == "/api/clis":
                     self._json(200, state.clis())
-                elif path == "/api/remote":
-                    self._json(200, state.remote())
                 elif path == "/api/automations":
                     self._json(200, state.automations())
                 elif path == "/api/updates":
@@ -337,8 +286,8 @@ def make_handler(state: EditorState, port: int):
                 return
             path = self.path.split("?", 1)[0]
             if path not in ("/api/playbooks", "/api/accounts/order", "/api/playbooks/generate",
-                            "/api/accounts/manage", "/api/workspace", "/api/library", "/api/remote/open",
-                            "/api/remote", "/api/automations", "/api/updates", "/api/pick-folder"):
+                            "/api/accounts/manage", "/api/workspace", "/api/library",
+                            "/api/automations", "/api/updates", "/api/pick-folder"):
                 self._json(404, {"error": "not found"})
                 return
             try:
@@ -354,12 +303,6 @@ def make_handler(state: EditorState, port: int):
             except ValueError:
                 body = None
             body = body if isinstance(body, dict) else {}
-            if path == "/api/remote":
-                if self.headers.get_content_type() != "application/json":
-                    self._json(415, {"ok": False, "error": "application/json required"})
-                    return
-                self._json(200, state.remote_action(body))
-                return
             if path == "/api/automations":
                 if self.headers.get_content_type() != "application/json":
                     self._json(415, {"ok": False, "error": "application/json required"})
@@ -377,12 +320,6 @@ def make_handler(state: EditorState, port: int):
                     self._json(415, {"ok": False, "error": "application/json required"})
                     return
                 self._json(200, state.apply_update())
-                return
-            if path == "/api/remote/open":
-                if self.headers.get_content_type() != "application/json":
-                    self._json(415, {"ok": False, "error": "application/json required"})
-                    return
-                self._json(200, state.open_remote_panel())
                 return
             if path in ("/api/workspace", "/api/library"):
                 if self.headers.get_content_type() != "application/json":
@@ -424,6 +361,15 @@ def serve(policy_path: Path, port: int, token: str) -> None:
                 server.shutdown()
                 return
 
+    def retire_legacy_panel() -> None:
+        with state.automation_lock:
+            try:
+                if stop_legacy_server(task_store_home(policy_path)):
+                    automation_service.start(policy_path)
+            except (OSError, AutomationError, sqlite3.Error) as error:
+                print(str(error), file=sys.stderr, flush=True)
+
+    threading.Thread(target=retire_legacy_panel, daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
     try:
         server.serve_forever()

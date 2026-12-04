@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   BookOpen,
+  ChevronRight,
   FileText,
   Folder,
   FolderOpen,
@@ -9,15 +10,18 @@ import {
   RefreshCw,
   Search
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ConversationReading, NoteReading } from './KnowledgeDetails'
 import { KnowledgePager } from './KnowledgePager'
+import { MemoryResume } from './MemoryResume'
 import { NoteForm } from './NoteForm'
 import {
   agentLabel,
   formatDate,
   localize as t,
   type LibraryDetail,
+  type LibraryEntry,
+  type LibraryGroup,
   type LibraryIndex,
   type LibraryKind
 } from './knowledge-model'
@@ -41,25 +45,33 @@ export function KnowledgePage({
   const notes = kind === 'notes'
   const title = notes ? 'Second Brain' : t('Memória', 'Memory')
   const Icon = notes ? BookOpen : MessagesSquare
-  const [catalog, setCatalog] = useState<LibraryIndex | null>(null)
+  const [catalog, setCatalog] = useState<(LibraryIndex & { requestKey: string; group: string }) | null>(null)
   const [group, setGroup] = useState('')
+  const [provider, setProvider] = useState('')
   const [draft, setDraft] = useState('')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(0)
   const [revision, setRevision] = useKnowledgeRevision(kind)
   const [selected, setSelected] = useState(initialSelection)
+  const [continuing, setContinuing] = useState(false)
   const [detail, setDetail] = useState<LibraryDetail | null>(null)
   const [creating, setCreating] = useState(initialCreate)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const [detailError, setDetailError] = useState('')
+  const listHeading = useRef<HTMLHeadingElement>(null)
+  const focusListHeading = useRef(false)
+  const directory = !notes && !group && !query
+  const requestKey = JSON.stringify([group, provider, query, page])
 
   useEffect(() => {
     const controller = new AbortController()
-    void libraryCall<LibraryIndex>({ kind, action: 'list', group, query, page }, controller.signal)
+    void libraryCall<LibraryIndex>(
+      { kind, action: 'list', group, query, page, provider, projectsOnly: directory }, controller.signal
+    )
       .then((payload) => {
         if (!controller.signal.aborted) {
-          setCatalog(payload)
+          setCatalog({ ...payload, requestKey, group })
           setError('')
         }
       })
@@ -75,7 +87,14 @@ export function KnowledgePage({
         }
       })
     return () => controller.abort()
-  }, [kind, group, query, page, revision, onLoadSettled])
+  }, [kind, group, provider, directory, query, page, requestKey, revision, onLoadSettled])
+
+  useEffect(() => {
+    if (focusListHeading.current) {
+      focusListHeading.current = false
+      listHeading.current?.focus()
+    }
+  }, [group, directory])
 
   useEffect(() => {
     if (!selected) {
@@ -133,20 +152,36 @@ export function KnowledgePage({
     setDetail(null)
     setDetailError('')
     setCreating(false)
+    setContinuing(false)
   }
-  const openDetail = (id: string) => {
+  const openDetail = (id: string, continueNow = false) => {
     if (selected !== id || creating) {
       clearDetail()
       setSelected(id)
     }
+    setContinuing(continueNow)
+    if (continueNow && selected === id) setRevision((current) => current + 1)
   }
   const selectGroup = (id: string) => {
-    if (id !== group || page) {
+    if (id !== group || page || (!notes && query)) {
+      if (!notes) {
+        focusListHeading.current = true
+        setProvider('')
+        setDraft('')
+        setQuery('')
+      }
       setBusy(true)
       setGroup(id)
       setPage(0)
       clearDetail()
     }
+  }
+  const selectProvider = (id: string) => {
+    if (id === provider) return
+    setProvider(id)
+    setPage(0)
+    setBusy(true)
+    clearDetail()
   }
   const search = (value: string) => {
     const next = value.trim()
@@ -166,15 +201,65 @@ export function KnowledgePage({
   const available = Boolean(catalog?.exists && catalog.enabled)
   const pages = catalog ? Math.ceil(catalog.total / catalog.pageSize) : 0
   const groups = catalog?.groups ?? []
+  const activeProjects = directory ? groups.filter((project) => project.active) : []
+  const otherProjects = activeProjects.length ? groups.filter((project) => !project.active) : []
   const showNoteForm = creating && available && groups.length > 0
   const currentGroup = groups.find((section) => section.id === group)
-  const allLabel = notes
-    ? t('Todas as notas', 'All notes')
-    : t('Todas as conversas', 'All conversations')
+  const allNotesLabel = t('Todas as notas', 'All notes')
+  const projectsLabel = t('Projetos', 'Projects')
+  const noProjectLabel = t('Sem projeto', 'No project')
+  const conversationLabel = group === '@general'
+    ? noProjectLabel
+    : currentGroup?.label ?? (group ? t('Conversas', 'Conversations') : t('Resultados da busca', 'Search results'))
   const hasDetail = Boolean(selected || showNoteForm)
+  const results = catalog?.requestKey === requestKey ? catalog : null
+  const providers = !notes && group && catalog?.group === group ? catalog.providers ?? [] : []
+  const resume = !notes && available && group && !query && page === 0
+    ? results?.entries[0]
+    : undefined
+
+  const entryButton = (entry: LibraryEntry) => (
+    <button
+      type="button"
+      aria-current={selected === entry.id ? 'true' : undefined}
+      onClick={() => openDetail(entry.id)}
+    >
+      {notes ? <FileText size={16} /> : <MessagesSquare size={16} />}
+      <span>
+        <strong title={notes ? undefined : entry.title}>{entry.title}</strong>
+        <small>
+          {[
+            entry.agent ? agentLabel(entry.agent) : entry.type,
+            notes ? groups.find((section) => section.id === entry.group)?.label : entry.group,
+            formatDate(entry.updated)
+          ].filter(Boolean).join(' · ')}
+        </small>
+      </span>
+    </button>
+  )
+
+  const projectList = (projects: LibraryGroup[]) => (
+    <ul className={`${styles.list} ${styles.projectList}`}>
+      {projects.map((project) => (
+        <li key={project.id}>
+          <button type="button" title={project.path || undefined} onClick={() => selectGroup(project.id)}>
+            <Folder size={16} aria-hidden="true" />
+            <span>
+              <strong>{project.id === '@general' ? noProjectLabel : project.label}</strong>
+              <small>
+                {project.count === 1 ? t('1 conversa', '1 conversation') : t(`${project.count} conversas`, `${project.count} conversations`)}
+                {project.updated ? ` · ${formatDate(project.updated)}` : ''}
+              </small>
+            </span>
+            <ChevronRight size={15} aria-hidden="true" />
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
 
   return (
-    <main className={styles.library} data-detail={hasDetail}>
+    <main className={styles.library} data-detail={hasDetail} data-memory={!notes} data-directory={directory}>
       <header className={styles.header}>
         <div className={styles.identity}>
           <Icon size={19} aria-hidden="true" />
@@ -251,14 +336,14 @@ export function KnowledgePage({
               )}
         </p>
       ) : null}
-      <div
+      {notes ? <div
         className={styles.sections}
-        aria-label={notes ? t('Seções', 'Sections') : t('Projetos', 'Projects')}
+        aria-label={t('Seções', 'Sections')}
       >
-        <h2>{notes ? t('Seções', 'Sections') : t('Projetos', 'Projects')}</h2>
+        <h2>{t('Seções', 'Sections')}</h2>
         <button type="button" aria-pressed={group === ''} onClick={() => selectGroup('')}>
           <Icon size={15} />
-          <span>{allLabel}</span>
+          <span>{allNotesLabel}</span>
           <small>{catalog?.count ?? 0}</small>
         </button>
         {groups.map((section) => (
@@ -274,14 +359,21 @@ export function KnowledgePage({
             <small>{section.count}</small>
           </button>
         ))}
-      </div>
+      </div> : null}
       <section
         className={styles.entries}
-        aria-label={notes ? t('Notas', 'Notes') : t('Conversas', 'Conversations')}
+        aria-label={notes ? t('Notas', 'Notes') : directory ? projectsLabel : t('Conversas', 'Conversations')}
         aria-busy={busy}
       >
         <div className={styles.listHead}>
-          <h2>{currentGroup?.label ?? allLabel}</h2>
+          {!notes && !directory ? (
+            <button className={styles.projectsBack} type="button" onClick={() => selectGroup('')}>
+              <ArrowLeft size={14} aria-hidden="true" /> {projectsLabel}
+            </button>
+          ) : null}
+          <h2 ref={listHeading} tabIndex={notes ? undefined : -1}>
+            {notes ? currentGroup?.label ?? allNotesLabel : directory ? projectsLabel : conversationLabel}
+          </h2>
           <form
             className={styles.search}
             onSubmit={(event) => {
@@ -297,7 +389,9 @@ export function KnowledgePage({
               placeholder={
                 notes
                   ? t('Buscar título, tag ou alias', 'Search title, tag or alias')
-                  : t('Buscar por título ou mensagem', 'Search by title or message')
+                  : group
+                    ? t('Buscar neste projeto', 'Search this project')
+                    : t('Buscar chats em todos os projetos', 'Search chats across projects')
               }
               aria-label={
                 notes
@@ -320,13 +414,46 @@ export function KnowledgePage({
               <Search size={15} />
             </button>
           </form>
+          {providers.length ? (
+            <div className={styles.providerFilters} role="group" aria-label={t('Provedores', 'Providers')}>
+              {['', ...providers].map((id) => (
+                <button
+                  className={styles.button}
+                  type="button"
+                  key={id}
+                  aria-pressed={provider === id}
+                  onClick={() => selectProvider(id)}
+                >
+                  {id ? agentLabel(id) : t('Todos', 'All')}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
-        {busy && !catalog ? (
+        {directory && available ? (
+          <>
+            {projectList(activeProjects.length ? activeProjects : groups)}
+            {otherProjects.length ? (
+              <details className={styles.otherProjects}>
+                <summary>
+                  <ChevronRight size={14} aria-hidden="true" />
+                  {t('Outros projetos', 'Other projects')}
+                  <span className={styles.muted}>{otherProjects.length}</span>
+                </summary>
+                {projectList(otherProjects)}
+              </details>
+            ) : null}
+          </>
+        ) : null}
+        {resume ? (
+          <MemoryResume key={resume.id} entry={resume} revision={revision} onOpen={openDetail} />
+        ) : null}
+        {busy && !results ? (
           <p className={styles.listStatus} role="status">
             {t('Carregando…', 'Loading…')}
           </p>
         ) : null}
-        {available && !busy && catalog?.entries.length === 0 ? (
+        {available && !busy && (directory ? groups.length === 0 : results?.entries.length === 0) ? (
           <p className={styles.listStatus}>
             {query
               ? t('Nenhum resultado para esta busca.', 'Nothing matches this search.')
@@ -336,33 +463,36 @@ export function KnowledgePage({
           </p>
         ) : null}
         <ul className={styles.list}>
-          {catalog?.entries.map((entry) => (
-            <li key={entry.id}>
-              <button
-                type="button"
-                aria-current={selected === entry.id ? 'true' : undefined}
-                onClick={() => openDetail(entry.id)}
-              >
-                {notes ? <FileText size={16} /> : <MessagesSquare size={16} />}
-                <span>
-                  <strong title={notes ? undefined : entry.title}>{entry.title}</strong>
-                  <small>
-                    {[
-                      entry.agent ? agentLabel(entry.agent) : entry.type,
-                      notes
-                        ? groups.find((section) => section.id === entry.group)?.label
-                        : entry.group,
-                      formatDate(entry.updated)
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </small>
-                </span>
-              </button>
+          {results?.entries.map((entry) => (
+            <li key={entry.threadId ?? entry.id}>
+              {entryButton(entry)}
+              {entry.related?.length ? (
+                <details className={styles.memoryThread}>
+                  <summary>
+                    <ChevronRight size={14} aria-hidden="true" />
+                    {t(`${entry.related.length + 1} sessões vinculadas`, `${entry.related.length + 1} linked chats`)}
+                  </summary>
+                  <ul className={styles.relatedChats}>
+                    {entry.related.map((related) => <li key={related.id}>{entryButton(related)}</li>)}
+                  </ul>
+                </details>
+              ) : null}
+              {entry.links?.length ? (
+                <div className={styles.providerLinks}>
+                  {entry.links.map((link) => (
+                    <button key={`${link.direction}:${link.id}`} type="button" title={link.title} onClick={() => openDetail(link.id)}>
+                      {link.direction === 'next'
+                        ? t(`Continuado no ${agentLabel(link.agent)}`, `Continued in ${agentLabel(link.agent)}`)
+                        : t(`Veio do ${agentLabel(link.agent)}`, `From ${agentLabel(link.agent)}`)}
+                      <ChevronRight size={13} aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>
-        <KnowledgePager
+        {!directory ? <KnowledgePager
           page={page}
           pages={pages}
           busy={busy}
@@ -370,7 +500,7 @@ export function KnowledgePage({
             setBusy(true)
             setPage(next)
           }}
-        />
+        /> : null}
       </section>
       <article className={styles.detail}>
         {hasDetail ? (
@@ -408,6 +538,11 @@ export function KnowledgePage({
             <ConversationReading
               key={detail.id}
               conversation={detail}
+              continuing={continuing}
+              onContinueChange={(open) => {
+                setContinuing(open)
+                if (open) setRevision((current) => current + 1)
+              }}
               onOpen={openDetail}
               onSaved={(next) => {
                 setDetail((current) => (current?.id === next.id ? next : current))

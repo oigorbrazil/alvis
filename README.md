@@ -72,7 +72,7 @@ própria do Chrome, Edge, Chromium ou Brave. Abas:
 | **Second Brain** | navega, busca e cria notas |
 | **Memória** | conversas registradas entre IAs, com checkpoints e o prompt para continuar em outro provedor |
 | **Automações** | pedidos que um agente executa sozinho no horário escolhido, com histórico de cada execução |
-| **Controle remoto** | serviço para acompanhar e iniciar tarefas pelo celular, pela sua rede do Tailscale |
+| **Automações** | pedidos agendados por pasta, com histórico e um agendador local |
 
 ## Comandos
 
@@ -102,7 +102,7 @@ esse padrão, `run --terminals` e `--no-terminals` valem só para uma rodada, e
 | O quê | Onde |
 | --- | --- |
 | notas | `Documentos/second brain` (ou `CODING_OPUS_BRAIN`) |
-| política, playbooks, preços, cota, histórico, automações e controle remoto | `%USERPROFILE%\.coding-opus` no Windows, fora do AppData, que o app Claude para Windows virtualiza; `~/.config/coding-opus` no macOS e no Linux |
+| política, playbooks, preços, cota, histórico e automações | `%USERPROFILE%\.coding-opus` no Windows, fora do AppData, que o app Claude para Windows virtualiza; `~/.config/coding-opus` no macOS e no Linux |
 
 ## Estrutura
 
@@ -110,11 +110,11 @@ esse padrão, `run --terminals` e `--no-terminals` valem só para uma rodada, e
 skills/coding/
 ├── SKILL.md            ponto de entrada da skill (pt-BR)
 ├── references/         guias carregados só quando a tarefa precisa: memória, orquestração,
-│                       playbooks, roteamento, provedores, controle remoto, operações...
+│                       playbooks, roteamento, provedores, automações, operações...
 ├── scripts/
 │   ├── brain.py        memória: where, install, find, record
 │   ├── orchestrate.py  orquestração e editor
-│   └── ...             hook, controle remoto, automações, memória de chats
+│   └── ...             hook, automações, memória de chats
 ├── assets/             editor, painel do celular e aplicativo do Windows
 ├── playbooks.yaml, prices.json, schemas/
 └── licenses/           avisos de licença de terceiros

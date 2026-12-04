@@ -327,7 +327,7 @@ def skill_version() -> Optional[str]:
 
 
 GUIDE_PHASES = {
-    "remote-control": "remote-control.md",
+    "automations": "automations.md",
     "chat-memory": "chat-memory.md",
     "orquestracao": "orquestracao.md", "memoria": "memoria.md",
     "playbooks": "playbooks.md", "briefs": "briefs.md", "providers": "providers.md",

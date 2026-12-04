@@ -6,7 +6,6 @@ import {
   automationRuns,
   pickFolder,
   readAutomations,
-  remoteAction,
   type Automation,
   type AutomationDraft,
   type AutomationPreset,
@@ -296,7 +295,7 @@ function folderName(entry: string): string {
   return parts[parts.length - 1] ?? entry
 }
 
-/** The automation's folders: chosen in the system's folder dialog, independent of remote control. */
+/** The automation's folders: chosen in the system's folder dialog, stored with each automation. */
 function FolderField({
   folders,
   paths,
@@ -455,23 +454,6 @@ export function AutomationsPage({ onLoadSettled }: { onLoadSettled?: () => void 
     }
   }
 
-  const startService = async () => {
-    setBusy(true)
-    try {
-      const result = await remoteAction({ action: 'start' })
-      if (!result.ok) {
-        setError(result.error)
-      } else {
-        setMessage(t('Serviço ligado. As automações já rodam no horário.', 'Service started. Automations now run on schedule.'))
-      }
-      await load()
-    } catch (reason) {
-      setError(String(reason))
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const save = async (event: FormEvent) => {
     event.preventDefault()
     if (!draft) {
@@ -542,26 +524,20 @@ export function AutomationsPage({ onLoadSettled }: { onLoadSettled?: () => void 
           </p>
         ) : null}
         {!state && !error ? <p className={styles.muted}>{t('Carregando…', 'Loading…')}</p> : null}
-        {state && state.configured === false ? (
-          <div className={styles.remoteWarning} role="status">
-            <p>
-              {t(
-                'As automações rodam no horário pelo serviço do controle remoto, que ainda não foi configurado. Configure na aba Controle remoto; as pastas das automações continuam sendo só delas.',
-                'Automations run on schedule through the remote-control service, which is not set up yet. Set it up in the Remote control tab; automation folders stay their own.'
-              )}
+        {state ? (
+          <div className={styles.automationService}>
+            <p role="status">
+              {state.running
+                ? t('Agendador local ligado. As automações rodam mesmo com o editor fechado.', 'Local scheduler on. Automations run even when the editor is closed.')
+                : t('Agendador local desligado. Ligue para executar automações neste computador.', 'Local scheduler off. Turn it on to run automations on this computer.')}
             </p>
-          </div>
-        ) : null}
-        {state && state.configured && !state.running ? (
-          <div className={styles.remoteWarning} role="status">
-            <p>
-              {t(
-                'O serviço que executa as automações está desligado, então nada roda no horário.',
-                'The service that runs automations is off, so nothing runs on schedule.'
-              )}
-            </p>
-            <button className={styles.button} type="button" disabled={busy} onClick={() => void startService()}>
-              <Power size={15} /> {t('Ligar o serviço', 'Start the service')}
+            <button
+              className={styles.button}
+              type="button"
+              disabled={busy}
+              onClick={() => void act({ action: state.running ? 'stop-scheduler' : 'start-scheduler' }, '')}
+            >
+              <Power size={15} /> {state.running ? t('Desligar agendador', 'Turn off scheduler') : t('Ligar agendador', 'Turn on scheduler')}
             </button>
           </div>
         ) : null}
@@ -688,18 +664,10 @@ export function AutomationsPage({ onLoadSettled }: { onLoadSettled?: () => void 
                 value={draft.mode}
                 options={[
                   { value: 'read-only', label: t('Só ler e responder', 'Only read and answer') },
-                  { value: 'write', label: t('Também alterar arquivos', 'Also change files'), disabled: !state.allowWrite }
+                  { value: 'write', label: t('Também alterar arquivos', 'Also change files') }
                 ]}
                 onChange={(mode) => set({ mode, isolate: mode === 'write' && draft.isolate })}
               />
-              {!state.allowWrite ? (
-                <small className={styles.muted}>
-                  {t(
-                    'Alterar arquivos está desligado. Para liberar, marque a opção de escrita na aba Controle remoto.',
-                    'Changing files is off. To allow it, turn on writing in the Remote control tab.'
-                  )}
-                </small>
-              ) : null}
             </fieldset>
 
             <details className={styles.automationAdvanced}>
@@ -744,7 +712,7 @@ export function AutomationsPage({ onLoadSettled }: { onLoadSettled?: () => void 
                 {t('Modelo (vazio = o padrão do agente)', 'Model (empty = the agent’s default)')}
                 <input value={draft.model} maxLength={120} onChange={(event) => set({ model: event.target.value })} />
               </label>
-              <label className={styles.remoteCheck}>
+              <label className={styles.automationCheck}>
                 <input
                   type="checkbox"
                   checked={draft.mode === 'write' && draft.isolate}
@@ -756,7 +724,7 @@ export function AutomationsPage({ onLoadSettled }: { onLoadSettled?: () => void 
                   'Work in a separate copy of the project each time (worktree)'
                 )}
               </label>
-              <label className={styles.remoteCheck}>
+              <label className={styles.automationCheck}>
                 <input
                   type="checkbox"
                   checked={draft.reuse_session && draft.projects.length <= 1}
@@ -781,7 +749,7 @@ export function AutomationsPage({ onLoadSettled }: { onLoadSettled?: () => void 
                   `, ${agentName(draft.agent)} will ${draft.mode === 'write' ? 'work' : 'read and answer, without changing files,'} in ${listed(draft.projects.map(folderName))}${draft.projects.length > 1 ? ', one task each' : ''}.`
                 )}
               </p>
-              <label className={styles.remoteCheck}>
+              <label className={styles.automationCheck}>
                 <input type="checkbox" checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />
                 {t('Ativar já', 'Turn on now')}
               </label>
@@ -922,8 +890,8 @@ export function AutomationsPage({ onLoadSettled }: { onLoadSettled?: () => void 
             <h2 id="automationsEmpty">{t('Deixe um agente cuidar das tarefas repetidas', 'Let an agent handle repeated tasks')}</h2>
             <p className={styles.muted}>
               {t(
-                'Escolha o pedido, o projeto e o horário. O serviço do controle remoto chama o agente na hora certa e guarda o resultado no histórico.',
-                'Pick the request, the project and the time. The remote-control service calls the agent at the right time and keeps the result in the history.'
+                'Escolha o pedido, o projeto e o horário. O agendador local chama o agente na hora certa e guarda o resultado no histórico.',
+                'Pick the request, the project and the time. The local scheduler calls the agent at the right time and keeps the result in the history.'
               )}
             </p>
             <ul>
