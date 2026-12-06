@@ -128,7 +128,7 @@ class PlaybookSettingsTest(unittest.TestCase):
         with mock.patch.object(runner, "checkout_root", return_value=None), contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors), mock.patch.object(
             runner.subprocess, "Popen", side_effect=AssertionError("tests must not launch a CLI"),
         ):
-            code = runner.main([str(arg) for arg in args])
+            code = runner._dispatch_cli([str(arg) for arg in args], legacy=True)
         return code, output.getvalue(), errors.getvalue()
 
     def write_playbooks(self, text):

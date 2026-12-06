@@ -1,9 +1,12 @@
+import contextlib
 import datetime as dt
+import io
 import json
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "skills/coding/scripts" if (ROOT / "skills/coding/scripts").is_dir() else ROOT / "coding/scripts"
@@ -28,6 +31,27 @@ class FakeJobs:
         self.calls.append({"project": project, "agent": agent, "request": request_id, "mode": mode,
                            "session": session_id, "isolate": isolate, "folder": folder})
         return {"id": f"task-{len(self.calls)}", "session_id": session_id or f"session-{len(self.calls)}"}
+
+
+class AutomationEntryPointTest(unittest.TestCase):
+    def test_only_one_supported_agent_can_run_in_a_scheduled_task(self):
+        from automation_task import main, runner
+
+        single = {"strategy": "economy", "maxConcurrent": 1, "budget": {"maxCalls": 1},
+                  "workers": [{"provider": "codex"}]}
+        with tempfile.TemporaryDirectory() as folder:
+            plan = Path(folder) / "plan.json"
+            policy = Path(folder) / "policy.json"
+            with mock.patch.object(sys, "argv", ["automation_task.py", folder, str(policy)]):
+                plan.write_text(json.dumps(single), encoding="utf-8")
+                with mock.patch.object(runner, "run_batch", return_value=0) as run:
+                    self.assertEqual(main(), 0)
+                    self.assertFalse(run.call_args.kwargs["make_current"])
+                    self.assertFalse(run.call_args.kwargs["terminals"])
+                plan.write_text(json.dumps({**single, "workers": single["workers"] * 2}), encoding="utf-8")
+                with mock.patch.object(runner, "run_batch") as run, contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(main(), 2)
+                    run.assert_not_called()
 
 
 class ScheduleTest(unittest.TestCase):
@@ -134,6 +158,18 @@ class AutomationTest(unittest.TestCase):
         other = self.project.parent / "site"
         other.mkdir()
         return str(other.resolve())
+
+    def test_old_playbook_schedule_dispatches_one_fresh_native_session(self):
+        item = self.make(reuse_session=True)
+        with self.store.db() as db:
+            db.execute("UPDATE automations SET playbook=?, last_session=? WHERE id=?",
+                       ("complete", "old-playbook-session", item["id"]))
+        self.store.request_run(item["id"])
+        jobs = FakeJobs()
+        self.store.tick(jobs, now=BEFORE_FIRST_RUN)
+        self.assertEqual(len(jobs.calls), 1)
+        self.assertIsNone(jobs.calls[0]["session"])
+        self.assertEqual(self.store.runs(item["id"])[0]["status"], "dispatched")
 
     def test_one_automation_runs_once_in_each_folder(self):
         site = self.site()  # not allowed in remote control: automations pick their own folders

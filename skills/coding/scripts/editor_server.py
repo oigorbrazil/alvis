@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Coding Opus — local server for the playbooks editor.
-
-`orchestrate.py editor` starts this in the background. It serves `assets/editor.html` (built from
-the repository's `editor/` folder) on 127.0.0.1 and lets that page read and save the playbooks file the
-skill plans with. Every API call needs the one-time token from the page URL. The server stops on
-its own a little after the page is closed. Standard library only.
-"""
+"""Serve the local Coding Opus app with a per-launch token."""
 
 from __future__ import annotations
 
@@ -22,14 +16,14 @@ from pathlib import Path
 from typing import Any, Dict, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import orchestrate  # noqa: E402  (same folder; imported for its playbook rules)
+import orchestrate  # noqa: E402  (same folder; local config and provider helpers)
 from usage_refresh import UsageRefresh
-from playbook_generation import PlaybookGenerator
 from account_management import AccountManager
-from workspace_api import WorkspaceApi
-from knowledge_library import KnowledgeLibrary
+import opus_components
 from automations import AutomationError, Automations
 import automation_service
+import context7_integration
+import rtk_integration
 from remote_control import stop_legacy_server
 from remote_jobs import task_store_home
 
@@ -59,14 +53,33 @@ class EditorState:
         self.token = token
         self.last_ping = 0.0
         self.started = time.monotonic()
-        self.lock = threading.Lock()
+        self.account_lock = threading.Lock()
         self.automation_lock = threading.Lock()
         self.picker_lock = threading.Lock()
+        self.integration_lock = threading.Lock()
         self.usage_refresh = UsageRefresh(policy_path)
-        self.generator = PlaybookGenerator(policy_path, usage=self.usage_refresh)
         self.account_manager = AccountManager(policy_path)
-        self.workspace = WorkspaceApi(policy_path)
-        self.library = KnowledgeLibrary(policy_path)
+        self.library = None
+        self.library_lock = threading.Lock()
+        self.components_lock = threading.Lock()
+
+    def library_action(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            with self.library_lock:
+                if self.library is None:
+                    opus_components.memory_scripts()
+                    from knowledge_library import KnowledgeLibrary
+                    self.library = KnowledgeLibrary(self.policy_path)
+            return self.library.action(body)
+        except opus_components.ComponentError as error:
+            return {"ok": False, "error": str(error)}
+
+    def component_action(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            with self.components_lock:
+                return opus_components.manage(body.get("name"), body.get("action"))
+        except (OSError, opus_components.ComponentError) as error:
+            return {"ok": False, "error": str(error)}
 
     def updates(self) -> Dict[str, Any]:
         """Compare the installed skill with GitHub (read-only)."""
@@ -141,27 +154,6 @@ class EditorState:
             return {"ok": False, "error": str(error)}
         return self.automations()
 
-    def playbooks(self) -> Dict[str, Any]:
-        user = orchestrate.user_playbooks_path(self.policy_path)
-        effective = orchestrate.effective_playbooks_path(self.policy_path)
-        try:
-            backup = user.with_name(user.name + ".bak").read_text(encoding="utf-8")
-        except (OSError, UnicodeError):
-            backup = None
-        return {
-            "backupText": backup,
-            "text": orchestrate.read_playbooks(effective),
-            "path": str(user),
-            "custom": user.is_file(),
-        }
-
-    def stamp(self) -> int:
-        path = orchestrate.effective_playbooks_path(self.policy_path)
-        try:
-            return int(path.stat().st_mtime * 1000)
-        except OSError:
-            return 0
-
     def accounts(self) -> Dict[str, Any]:
         try:
             return self.account_manager.snapshot()
@@ -182,9 +174,7 @@ class EditorState:
 
     def usage(self) -> Dict[str, Any]:
         try:
-            _, settings = orchestrate.loaded_playbooks(self.policy_path)
-            providers = settings.get("providers", ["claude", "codex"])
-            return {"ok": True, "value": self.usage_refresh.refresh(providers)}
+            return {"ok": True, "value": self.usage_refresh.refresh(["claude", "codex"])}
         except (OSError, orchestrate.PlanError) as error:
             return {"ok": False, "error": str(error)}
 
@@ -192,32 +182,11 @@ class EditorState:
         if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
             return {"ok": False, "error": "names must be a list of account names"}
         try:
-            with self.lock:
+            with self.account_lock:
                 orchestrate.order_accounts(self.policy_path, provider, names)
         except orchestrate.PlanError as error:
             return {"ok": False, "error": str(error)}
         return self.accounts()
-
-    def save(self, text: str) -> Dict[str, Any]:
-        if not text.strip() or len(text.encode("utf-8")) > MAX_BODY:
-            return {"ok": False, "error": "empty or too large"}
-        try:
-            data = orchestrate.parse_playbooks_yaml(text)
-            errors = orchestrate.playbook_structure_errors(data)
-        except orchestrate.PlanError as error:
-            return {"ok": False, "error": str(error)}
-        if errors:
-            return {"ok": False, "error": "; ".join(errors)}
-        path = orchestrate.user_playbooks_path(self.policy_path)
-        with self.lock:
-            if path.is_file():
-                current = path.read_text(encoding="utf-8")
-                if current != text:
-                    orchestrate.atomic_write_text(path.with_name(path.name + ".bak"), current)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            orchestrate.atomic_write_text(path, text)
-        return {"ok": True, "playbooks": self.playbooks()}
-
 
 def make_handler(state: EditorState, port: int):
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
@@ -257,9 +226,7 @@ def make_handler(state: EditorState, port: int):
             if not self._guard(api=True):
                 return
             try:
-                if path == "/api/playbooks":
-                    self._json(200, state.playbooks())
-                elif path == "/api/models":
+                if path == "/api/models":
                     self._json(200, state.models())
                 elif path == "/api/clis":
                     self._json(200, state.clis())
@@ -271,8 +238,12 @@ def make_handler(state: EditorState, port: int):
                     self._json(200, state.accounts())
                 elif path == "/api/usage":
                     self._json(200, state.usage())
-                elif path == "/api/stamp":
-                    self._json(200, {"stamp": state.stamp()})
+                elif path == "/api/integrations/context7":
+                    self._json(200, context7_integration.status())
+                elif path == "/api/integrations/rtk":
+                    self._json(200, rtk_integration.status())
+                elif path == "/api/components":
+                    self._json(200, opus_components.status())
                 elif path == "/api/ping":
                     state.last_ping = time.monotonic()
                     self._json(200, {"ok": True})
@@ -285,9 +256,9 @@ def make_handler(state: EditorState, port: int):
             if not self._guard(api=True):
                 return
             path = self.path.split("?", 1)[0]
-            if path not in ("/api/playbooks", "/api/accounts/order", "/api/playbooks/generate",
-                            "/api/accounts/manage", "/api/workspace", "/api/library",
-                            "/api/automations", "/api/updates", "/api/pick-folder"):
+            if path not in ("/api/accounts/order", "/api/accounts/manage", "/api/library",
+                            "/api/automations", "/api/updates", "/api/pick-folder", "/api/integrations/context7", "/api/integrations/rtk",
+                            "/api/components"):
                 self._json(404, {"error": "not found"})
                 return
             try:
@@ -309,6 +280,26 @@ def make_handler(state: EditorState, port: int):
                     return
                 self._json(200, state.automation_action(body))
                 return
+            if path == "/api/components":
+                if self.headers.get_content_type() != "application/json":
+                    self._json(415, {"ok": False, "error": "application/json required"})
+                    return
+                self._json(200, state.component_action(body))
+                return
+            if path == "/api/integrations/context7":
+                if self.headers.get_content_type() != "application/json":
+                    self._json(415, {"ok": False, "error": "application/json required"})
+                    return
+                with state.integration_lock:
+                    self._json(200, context7_integration.configure(body.get("client")))
+                return
+            if path == "/api/integrations/rtk":
+                if self.headers.get_content_type() != "application/json":
+                    self._json(415, {"ok": False, "error": "application/json required"})
+                    return
+                with state.integration_lock:
+                    self._json(200, rtk_integration.change(body.get("client"), body.get("action")))
+                return
             if path == "/api/pick-folder":
                 if self.headers.get_content_type() != "application/json":
                     self._json(415, {"ok": False, "error": "application/json required"})
@@ -321,27 +312,18 @@ def make_handler(state: EditorState, port: int):
                     return
                 self._json(200, state.apply_update())
                 return
-            if path in ("/api/workspace", "/api/library"):
+            if path == "/api/library":
                 if self.headers.get_content_type() != "application/json":
                     self._json(415, {"ok": False, "error": "application/json required"})
                     return
-                target = state.library if path == "/api/library" else state.workspace
-                self._json(200, target.action(body))
+                self._json(200, state.library_action(body))
                 return
             if path == '/api/accounts/manage':
                 self._json(200, state.account_manager.action(body))
                 return
-            if path == "/api/playbooks/generate":
-                self._json(200, state.generator.generate(body))
-                return
             if path == "/api/accounts/order":
                 self._json(200, state.order_accounts(body.get("provider"), body.get("names")))
                 return
-            text = body.get("text")
-            if not isinstance(text, str):
-                self._json(400, {"ok": False, "error": "text required"})
-                return
-            self._json(200, state.save(text))
 
     return Handler
 
@@ -485,14 +467,14 @@ def launch(policy_path: Path, open_browser: bool) -> Dict[str, Any]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Serve the Coding Opus playbooks editor on 127.0.0.1")
-    parser.add_argument("--policy", type=Path, required=True)
+    parser = argparse.ArgumentParser(description="Serve the Coding Opus app on 127.0.0.1")
+    parser.add_argument("--policy", type=Path)
     parser.add_argument("--launch", action="store_true", help="start a detached server and print its URL")
     parser.add_argument("--no-open", action="store_true", help="with --launch, do not open a browser")
     parser.add_argument("--port", type=int)
     parser.add_argument("--token")
     args = parser.parse_args()
-    policy_path = args.policy.expanduser().resolve()
+    policy_path = (args.policy or orchestrate.default_policy_path()).expanduser().resolve()
     if args.launch:
         print(json.dumps(launch(policy_path, not args.no_open)))
         return 0

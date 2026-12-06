@@ -156,7 +156,7 @@ class HarnessEvalTest(unittest.TestCase):
     def test_runner_exposes_eval(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = harness_eval.orchestrate.main(["eval", "cases"])
+            code = harness_eval.orchestrate._dispatch_cli(["eval", "cases"], legacy=True)
         self.assertEqual(code, 0)
         self.assertIn("stale-handoff", json.loads(out.getvalue()))
 

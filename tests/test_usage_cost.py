@@ -44,7 +44,7 @@ class UsageCostTest(unittest.TestCase):
     def call(self, *args):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = runner.main(list(args))
+            code = runner._dispatch_cli(list(args), legacy=True)
         return code, out.getvalue(), err.getvalue()
 
     def rollout(self, thread="mine", percent=33, observed=None):

@@ -522,7 +522,7 @@ class KnowledgeLibrary:
                 raise brain.BrainError("Conversa de origem não encontrada.")
             related = [f"memory/sessions/{parts[0]['id']}/context|Conversa de origem"]
         args = argparse.Namespace(brain=str(root), folder=section, title=title, type=kind, area=brain.route_key(section),
-                                  summary=text, no_report=True, orchestration=None, related=related, write=True,
+                                  summary=text, related=related, write=True,
                                   tag=[tag.strip()[:80] for tag in tags[:20] if tag.strip()])
         with self.write_lock:
             note, _ = brain.record_note(args)

@@ -36,7 +36,7 @@ resposta disponível. Um turno respondido não prova que a tarefa terminou. Work
 não escrevem nessa memória. Uma falha de escrita emite diagnóstico sem conteúdo e deixa o pedido seguir.
 O hook retorna o ID de memória e orienta a salvar um checkpoint em marcos de trabalho.
 Ao vincular um chat com o marcador de **Continuar em**, o primeiro pedido recebe o último resumo,
-o próximo passo e até quatro mensagens posteriores ao checkpoint. O contexto vem identificado com
+o próximo passo e até dois trechos de mensagens posteriores ao checkpoint. O contexto vem identificado com
 o chat de origem, a data do checkpoint e o caminho para a fonte. Cada vínculo é carregado uma vez
 por chat de destino. O conteúdo recuperado serve de referência.
 
@@ -128,7 +128,7 @@ ao título registrado na captura, use **Voltar ao nome automático**.
 Memória, em todas as pastas associadas. Uma futura mensagem capturada desse chat pode criar
 um novo registro.
 
-Em uma conversa da aba **Memória**, use **Continuar em** e escolha um modelo dos playbooks
+Em uma conversa da aba **Memória**, use **Continuar em** e escolha um provedor da lista
 ou informe outro. O Opus monta um prompt local com o resumo, o próximo passo e trechos das
 mensagens recentes que estiverem disponíveis. Revise o texto e use **Copiar prompt** para
 colá-lo no chat de destino. A primeira linha do prompt liga o chat novo ao anterior quando

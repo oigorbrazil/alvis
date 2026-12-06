@@ -85,7 +85,13 @@ export function useUpdateCheck() {
     const { report } = state
     const latest = describe(report.latest)
     const count = report.changed.length + report.missing.length
-    text = report.upToDate ? (
+    text = report.localBuild ? (
+      <span>
+        <strong>{t('Versão local protegida.', 'Local build protected.')}</strong>{' '}
+        {report.localBuild.commit ? `${report.localBuild.commit} · ` : ''}
+        {t(`Versão publicada no GitHub: ${latest}.`, `Published on GitHub: ${latest}.`)}
+      </span>
+    ) : report.upToDate ? (
       <span>
         <CircleCheck size={14} aria-hidden="true" className={styles.updateOk} />{' '}
         {t(

@@ -10,6 +10,12 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "skills" / "coding" / "scripts"))
+from opus_components import ComponentError, memory_scripts
+try:
+    memory_scripts()
+except ComponentError:
+    raise unittest.SkipTest("O teste de integração requer a Memory Opus instalada.")
+
 from brain import BrainError  # noqa: E402
 from chat_memory import ChatMemory  # noqa: E402
 from knowledge_library import memory_switch  # noqa: E402

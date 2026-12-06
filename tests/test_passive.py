@@ -19,9 +19,6 @@ SCRIPT = Path(__file__).resolve().parent.parent / "skills/coding/scripts/orchest
 spec = importlib.util.spec_from_file_location("passive_runner", SCRIPT)
 r = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(r)
-hook_spec = importlib.util.spec_from_file_location("passive_hook_entry", SCRIPT.with_name("hook.py"))
-h = importlib.util.module_from_spec(hook_spec)
-hook_spec.loader.exec_module(h)
 
 
 class PassiveTest(unittest.TestCase):
@@ -48,7 +45,7 @@ class PassiveTest(unittest.TestCase):
     def call(self, *args):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = r.main([str(arg) for arg in args])
+            code = r._dispatch_cli([str(arg) for arg in args], legacy=True)
         self.assertEqual(code, 0, err.getvalue())
         return out.getvalue()
 
@@ -169,23 +166,6 @@ class PassiveTest(unittest.TestCase):
                 self.assertEqual(r.read_mode_state(self.now + 86400)["everywhere"]["expiresAt"], mode["expiresAt"])
                 self.assertIsNone(r.read_mode_state(self.now + 31 * 86400)["everywhere"])
 
-    def test_hook_entry_migrates_legacy_everywhere_even_when_tool_check_is_not_due(self):
-        self.hook()
-        self.raw_modes({"everywhere": {"goal": "save", "since": "2026-11-03T12:00:00Z"}})
-        with mock.patch.object(h, "full_hook_output", side_effect=r.hook_output) as full:
-            self.assertEqual(self.entry_hook(), "")
-            full.assert_called_once()
-        self.assertIn("expiresAt", json.loads((self.home / r.MODES_FILE).read_text())["everywhere"])
-
-    def test_hook_entry_ignores_expired_everywhere_and_runs_due_passive_check(self):
-        self.hook()
-        self.raw_modes({"everywhere": {"goal": "save", "since": "2026-10-01T12:00:00Z",
-                                       "expiresAt": "2026-10-31T12:00:00Z"}})
-        self.now += 901
-        with mock.patch.object(h, "full_hook_output", side_effect=r.hook_output):
-            output = json.loads(self.entry_hook())["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("Coding Opus passive", output)
-
     def test_mode_write_also_removes_rule_controls(self):
         result = r.updated_mode(None, "save", "normal", ["a\x00\x1bb\x80c"], False)
         self.assertEqual(result["rules"], ["abc"])
@@ -201,100 +181,6 @@ class PassiveTest(unittest.TestCase):
             r.sys, "stdin", io.StringIO(json.dumps(payload))
         ):
             return self.call("hook")
-
-    def entry_hook(self, event="PostToolUse", session="fixture", **fields):
-        payload = {"cwd": str(self.project), "session_id": session,
-                   "transcript_path": str(self.transcript), "hook_event_name": event, **fields}
-        with mock.patch.object(h.time, "time", return_value=self.now):
-            return h.hook_output(json.dumps(payload))
-
-    def test_hook_entry_skips_full_path_until_timed_check_then_matches_it(self):
-        self.hook()
-        self.assertEqual(self.cache()["check"]["checkEveryMinutes"], 15)
-        # A spend step and a quota change are intentionally deferred on tool calls.
-        self.append(self.response(input_tokens=2000000))
-        self.save_quota(provider="claude", percent=90)
-        with mock.patch.object(h, "full_hook_output", side_effect=AssertionError("must not import runner")) as full:
-            self.assertEqual(self.entry_hook(), "")
-            full.assert_not_called()
-        self.now += 15 * 60
-        path = r.passive_state_path("fixture")
-        before = path.read_bytes()
-        expected = self.hook("PostToolUse")
-        path.write_bytes(before)
-        with mock.patch.object(h, "full_hook_output", side_effect=r.hook_output) as full:
-            self.assertEqual(self.entry_hook(), expected)
-            full.assert_called_once()
-        self.assertEqual(json.loads(expected)["hookSpecificOutput"]["hookEventName"], "PostToolUse")
-
-    def test_hook_entry_prompts_still_check_spend_immediately(self):
-        self.hook()
-        self.append(self.response(input_tokens=2000000))
-        with mock.patch.object(h, "full_hook_output", side_effect=r.hook_output) as full:
-            self.assertIn("this session", self.entry_hook("UserPromptSubmit"))
-            full.assert_called_once()
-
-    def test_hook_entry_worker_and_disabled_modes_never_load_runner(self):
-        with mock.patch.object(h, "full_hook_output", side_effect=AssertionError("must not import runner")) as full:
-            with mock.patch.dict(os.environ, {"CODING_OPUS_WORKER": "1"}), mock.patch.object(
-                h.sys, "stdin", None
-            ):
-                self.assertEqual(h.main(), 0)  # Workers do not even read stdin.
-                self.assertEqual(self.entry_hook(), "")
-            self.mode("off")
-            self.assertEqual(self.entry_hook(), "")
-            self.assertEqual(self.entry_hook("UserPromptSubmit"), "")
-            self.call("mode", "off", "--everywhere")
-            self.assertEqual(self.entry_hook(), "")
-            r.save_mode_state({"modes": {}, "everywhere": None, "offIn": [], "passive": True})
-            with mock.patch.dict(os.environ, {"CODING_OPUS_PASSIVE": "0"}):
-                self.assertEqual(self.entry_hook(), "")
-            full.assert_not_called()
-
-    def test_hook_entry_respects_explicit_passive_over_disabled_default(self):
-        self.mode("on", "--goal", "passive")
-        with mock.patch.dict(os.environ, {"CODING_OPUS_PASSIVE": "0"}), mock.patch.object(
-            h, "full_hook_output", side_effect=r.hook_output
-        ) as full:
-            self.assertIn("coding skill", self.entry_hook("UserPromptSubmit"))
-            full.assert_called_once()
-        self.mode("on", "--goal", "save")
-        with mock.patch.object(h, "full_hook_output", side_effect=AssertionError("no tool reminder")) as full:
-            self.assertEqual(self.entry_hook(), "")
-            full.assert_not_called()
-        with mock.patch.object(h, "full_hook_output", side_effect=r.hook_output):
-            self.assertIn("Goal: save", self.entry_hook("UserPromptSubmit"))
-
-    def test_hook_entry_initializes_old_state_and_uses_custom_interval(self):
-        settings = {**r.PASSIVE_DEFAULTS, "checkEveryMinutes": 1}
-        with mock.patch.object(r, "playbook_settings", return_value={"passive": settings}):
-            self.hook()
-        self.assertEqual(self.cache()["check"]["checkEveryMinutes"], 1)
-        self.now += 59
-        with mock.patch.object(h, "full_hook_output", side_effect=AssertionError("not due")) as full:
-            self.assertEqual(self.entry_hook(), "")
-            full.assert_not_called()
-        self.now += 1
-        with mock.patch.object(h, "full_hook_output", return_value="due") as full:
-            self.assertEqual(self.entry_hook(), "due")
-            full.assert_called_once()
-        old = self.cache()
-        del old["check"]["checkEveryMinutes"]
-        r.atomic_write_json(r.passive_state_path("fixture"), old)
-        with mock.patch.object(h, "full_hook_output", side_effect=r.hook_output) as full:
-            self.entry_hook()
-            full.assert_called_once()
-        self.assertEqual(self.cache()["check"]["checkEveryMinutes"], 15)
-
-    def test_hook_state_naming_and_home_match_runner(self):
-        for session in ("plain-id", "../a/b\\c: d", "a?b", "a/b", "", "日本語", "long" * 100):
-            self.assertEqual(h.session_state_filename(session), r.session_state_filename(session))
-            self.assertEqual(Path(h.orchestrations_home()) / "passive" / h.session_state_filename(session),
-                             r.passive_state_path(session))
-        with mock.patch.dict(os.environ, {"CODING_OPUS_HOME": ""}):
-            self.assertEqual(Path(h.orchestrations_home()), r.orchestrations_home())
-            with mock.patch.dict(os.environ, {"CODING_OPUS_POLICY": "", "XDG_CONFIG_HOME": str(self.root)}):
-                self.assertEqual(Path(h.orchestrations_home()), r.orchestrations_home())
 
     def test_session_current_pointers_are_independent_and_list_marks_calling_session(self):
         global_folder = Path(json.loads(self.call("new", "global"))["folder"])
@@ -403,7 +289,14 @@ class PassiveTest(unittest.TestCase):
         self.append(event, path=path)
         return path
 
-    def test_default_mode_and_doctor_explain_passive(self):
+    def test_implicit_default_uses_one_agent_and_does_not_remind_on_every_turn(self):
+        with mock.patch.dict(os.environ, {"CODING_OPUS_PASSIVE": ""}):
+            self.assertEqual((self.mode()["source"], self.mode()["goal"]), ("default", "solo"))
+            self.assertIn("Run existing Git, tests, lint and build checks locally", self.hook())
+            self.assertEqual(self.hook(), "")
+            self.assertEqual(self.hook("PostToolUse"), "")
+
+    def test_doctor_explains_passive_when_environment_opts_in(self):
         mode = self.mode()
         self.assertTrue(mode["on"])
         self.assertTrue(mode["passive"])
@@ -412,7 +305,7 @@ class PassiveTest(unittest.TestCase):
             "provider": provider, "installed": False, "launch": None
         }), mock.patch.object(r.Path, "cwd", return_value=self.project):
             self.assertEqual(r.doctor_payload(self.policy)["mode"]["source"], "default")
-        # Old modes.json files default to passive too.
+        # Old modes.json files still honor the environment opt-in.
         r.save_mode_state({"modes": {}, "everywhere": None, "offIn": []})
         self.assertEqual(self.mode()["source"], "default")
 

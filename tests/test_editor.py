@@ -1,4 +1,4 @@
-"""The playbooks editor: one self-contained page served on 127.0.0.1 that reads and saves the file."""
+"""The local app: one self-contained page served on 127.0.0.1."""
 
 import json
 import os
@@ -17,7 +17,7 @@ os.environ.setdefault("CODING_OPUS_BUNDLED_PLAYBOOKS", str(Path(__file__).resolv
 os.environ.setdefault("CODING_OPUS_TERMINALS", "0")
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPT = ROOT / "skills" / "coding" / "scripts" / "orchestrate.py"
+SCRIPT = ROOT / "skills" / "coding" / "scripts" / "editor_server.py"
 PAGE = ROOT / "skills" / "coding" / "assets" / "editor.html"
 BUNDLED = Path(os.environ["CODING_OPUS_BUNDLED_PLAYBOOKS"])
 
@@ -30,7 +30,8 @@ class EditorPageTest(unittest.TestCase):
         self.assertNotRegex(page, r'<link[^>]+href=(?!["\']data:)')
         # The page talks only to the server that served it, through relative /api paths.
         self.assertNotRegex(page, r'fetch\(\s*["\']https?://')
-        self.assertIn("/api/playbooks", page)
+        self.assertIn("/api/library", page)
+        self.assertNotIn("/api/playbooks", page)
         self.assertNotIn("/api/remote", page)
 
 
@@ -56,7 +57,7 @@ class EditorServerTest(unittest.TestCase):
         self.temp.cleanup()
 
     def start(self):
-        result = subprocess.run([sys.executable, str(SCRIPT), "editor", "--no-open"], env=self.env,
+        result = subprocess.run([sys.executable, str(SCRIPT), "--launch", "--no-open"], env=self.env,
                                 capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
         payload = json.loads(result.stdout)
@@ -85,9 +86,9 @@ class EditorServerTest(unittest.TestCase):
         status, page = self.request(base, "/")
         self.assertEqual(status, 200)
         self.assertEqual(page, PAGE.read_bytes())
-        self.assertEqual(self.request(base, "/api/playbooks")[0], 401)
-        self.assertEqual(self.request(base, "/api/playbooks", token="wrong")[0], 401)
-        self.assertEqual(self.request(base, "/api/playbooks", token=token, host="evil.example:80")[0], 403)
+        self.assertEqual(self.request(base, "/api/library")[0], 401)
+        self.assertEqual(self.request(base, "/api/library", token="wrong")[0], 401)
+        self.assertEqual(self.request(base, "/api/library", token=token, host="evil.example:80")[0], 403)
         self.assertEqual(self.request(base, "/api/ping", token=token)[0], 200)
 
     def test_starts_when_the_token_begins_with_a_hyphen(self):
@@ -100,7 +101,7 @@ class EditorServerTest(unittest.TestCase):
         self.pids.append(payload["pid"])
         self.assertIn("#token=-aaa", payload["url"])
         base = payload["url"].split("/#")[0]
-        self.assertEqual(self.request(base, "/api/stamp", token="-" + "a" * 31)[0], 200)
+        self.assertEqual(self.request(base, "/api/ping", token="-" + "a" * 31)[0], 200)
 
     def test_automations_start_locally_without_the_remote_routes(self):
         base, token, _ = self.start()
@@ -209,52 +210,11 @@ class EditorServerTest(unittest.TestCase):
         self.assertFalse(body["ok"])
         self.assertIn("unknown: ghost", body["error"])
 
-    def test_reads_the_bundled_playbooks_until_a_user_copy_exists(self):
-        base, token, payload = self.start()
-        # Compare resolved folders: the temp dir may come back as an 8.3 short name on Windows.
-        save_to = Path(payload["saveTo"])
-        self.assertEqual(save_to.name, self.copy.name)
-        self.assertTrue(os.path.samefile(save_to.parent, self.root))
-        body = json.loads(self.request(base, "/api/playbooks", token=token)[1])
-        self.assertFalse(body["custom"])
-        self.assertEqual(body["text"], BUNDLED.read_text(encoding="utf-8"))
-        self.copy.write_text(BUNDLED.read_text(encoding="utf-8") + "# mine\n", encoding="utf-8")
-        body = json.loads(self.request(base, "/api/playbooks", token=token)[1])
-        self.assertTrue(body["custom"])
-        self.assertTrue(body["text"].endswith("# mine\n"))
-
-    def test_save_writes_the_user_copy_with_a_backup_and_moves_the_stamp(self):
-        original = BUNDLED.read_text(encoding="utf-8")
-        self.copy.write_text(original, encoding="utf-8")
+    def test_legacy_playbook_and_workspace_mutations_are_retired(self):
         base, token, _ = self.start()
-        before = json.loads(self.request(base, "/api/stamp", token=token)[1])["stamp"]
-        edited = original + "# saved from the editor\n"
-        status, raw = self.request(base, "/api/playbooks", token=token, body={"text": edited})
-        result = json.loads(raw)
-        self.assertEqual(status, 200)
-        self.assertTrue(result["ok"], result)
-        self.assertEqual(self.copy.read_text(encoding="utf-8"), edited)
-        self.assertEqual(self.copy.with_name(self.copy.name + ".bak").read_text(encoding="utf-8"), original)
-        after = json.loads(self.request(base, "/api/stamp", token=token)[1])["stamp"]
-        self.assertGreaterEqual(after, before)
-
-    def test_save_refuses_playbooks_the_runner_would_reject(self):
-        original = BUNDLED.read_text(encoding="utf-8")
-        self.copy.write_text(original, encoding="utf-8")
-        base, token, _ = self.start()
-        for text in ("", "version: 1\nprofile: missing\n", original.replace("playbooks:", "playbookz:", 1)):
-            with self.subTest(text=text[:30]):
-                result = json.loads(self.request(base, "/api/playbooks", token=token, body={"text": text})[1])
-                self.assertFalse(result["ok"])
-                self.assertEqual(self.copy.read_text(encoding="utf-8"), original)
-
-    def test_editor_refuses_to_start_on_a_broken_user_copy(self):
-        self.copy.write_text("version: 1\nprofiles: nope\n", encoding="utf-8")
-        result = subprocess.run([sys.executable, str(SCRIPT), "editor", "--no-open"], env=self.env,
-                                capture_output=True, text=True, encoding="utf-8", timeout=60)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("invalid playbooks", result.stderr + result.stdout)
-
+        for path in ("/api/playbooks", "/api/playbooks/generate", "/api/workspace"):
+            with self.subTest(path=path):
+                self.assertEqual(self.request(base, path, token=token, body={"action": "start"})[0], 404)
 
 
 class SandboxBlockedTest(unittest.TestCase):

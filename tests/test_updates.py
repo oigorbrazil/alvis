@@ -1,6 +1,7 @@
 """Check for updates: compare the installed skill with GitHub's tree, without the network."""
 
 from pathlib import Path
+import json
 import sys
 import tempfile
 import unittest
@@ -108,6 +109,24 @@ class UpdateCheckTest(unittest.TestCase):
     def test_blob_hash_matches_git(self):
         # `git hash-object` of "hello\n"
         self.assertEqual(updates.blob_hash(b"hello\n"), "ce013625030ba8dba906f756967f9e9ca394464a")
+
+    def test_a_local_build_is_protected_from_an_older_published_copy(self):
+        marker = self.root / updates.LOCAL_BUILD_FILE
+        marker.write_text(json.dumps({"commit": "b" * 40}), encoding="utf-8")
+        self.remote["skills/coding/scripts/a.py"] = updates.blob_hash(b"print('old')\n")
+        report = updates.check(self.root, fetch=self.fetch)
+        self.assertFalse(report["upToDate"])
+        self.assertFalse(report["canApply"])
+        self.assertEqual(report["localBuild"], {"commit": "bbbbbbb"})
+
+        def unexpected_network(*args):
+            self.fail("Protected build should refuse an update before contacting GitHub")
+
+        for contents in (marker.read_text(encoding="utf-8"), "invalid JSON"):
+            marker.write_text(contents, encoding="utf-8")
+            with self.assertRaisesRegex(updates.UpdateError, "build local"):
+                updates.apply(self.root, fetch=unexpected_network, download=unexpected_network)
+        self.assertEqual((self.root / "scripts" / "a.py").read_bytes(), b"print('a')\r\nprint('b')\r\n")
 
 
 if __name__ == "__main__":

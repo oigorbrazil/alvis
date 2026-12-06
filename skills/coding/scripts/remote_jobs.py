@@ -12,8 +12,21 @@ import threading
 import uuid
 
 import orchestrate as runner
-from chat_memory import ChatMemory, atomic_text, now, private_prompt
+from opus_components import ComponentError
 import workspace_playbook as execution
+
+
+def now():
+    return dt.datetime.now(dt.timezone.utc).isoformat(timespec="microseconds")
+
+
+def enabled_memory(brain_path, prompt):
+    try:
+        from chat_memory import ChatMemory, private_prompt
+    except ComponentError:
+        return None
+    memory = ChatMemory(brain_path)
+    return memory if memory.enabled() and not private_prompt(prompt) else None
 
 
 class RemoteError(Exception):
@@ -274,8 +287,8 @@ class RemoteJobs:
                     base = runner.run_git(cwd, ['rev-parse', 'HEAD']).decode().strip()
                     with self.db() as db:
                         db.execute('UPDATE sessions SET branch=?,base_commit=? WHERE id=?', (worker['branch'], base, session_id))
-                memory = ChatMemory(self.config.get("brain"))
-                if memory.enabled() and not private_prompt(prompt):
+                memory = enabled_memory(self.config.get("brain"), prompt)
+                if memory:
                     memory_id = memory.save(agent, "remote:" + session_id, str(path),
                                             [{"id": task_id, "role": "user", "content": prompt}], pending=task_id)
                     with self.db() as db:
@@ -328,11 +341,10 @@ class RemoteJobs:
                        (process.pid, runner.process_start_time(process.pid), now(), task_id))
 
     def launch_runner(self, folder, task_id):
-        script = Path(runner.__file__).resolve()
-        command = [sys.executable, str(script), '--session-id', 'remote-' + task_id, 'run', str(folder / 'plan.json'),
-                   '--run-dir', str(folder / 'run'), '--policy', str(self.policy_path), '--_no-current', '--no-terminals']
         if (folder / execution.REQUEST).is_file():
-            command = [sys.executable, str(Path(execution.__file__).resolve()), str(folder)]
+            raise RemoteError("Esta execução usa um playbook antigo. Crie uma automação de agente único.")
+        script = Path(__file__).with_name("automation_task.py").resolve()
+        command = [sys.executable, str(script), str(folder), str(self.policy_path)]
         plan = runner.read_json(folder / 'plan.json')
         env = execution.runner_environment(plan['workers'][0].get('account'))
         with (folder / "runner.log").open("wb") as log:
@@ -390,9 +402,9 @@ class RemoteJobs:
                         if process.poll() is None:
                             self.processes[task['id']] = process
                 if task['state'] not in BUSY and not task['memory_saved']:
-                    memory = ChatMemory(self.config.get("brain"))
+                    memory = enabled_memory(self.config.get("brain"), task["prompt"])
                     project = self.session_path(db, session)
-                    if project and memory.enabled() and not private_prompt(task["prompt"]):
+                    if project and memory:
                         memory_id = memory.save(session["agent"], "remote:" + session["id"], project,
                             [{"id": task["id"], "role": "user", "content": task["prompt"]},
                              {"id": task["id"] + ":result", "role": "assistant", "content": task.get("result") or task.get("error") or task["state"]}])
@@ -511,7 +523,7 @@ class RemoteJobs:
                     return self.task_snapshot(task, session)
                 folder.mkdir(exist_ok=True, parents=True)
                 if decode_options(task).get('playbook'):
-                    atomic_text(folder / execution.CANCEL, now())
+                    runner.atomic_write_text(folder / execution.CANCEL, now())
                     if task['state'] == 'needs_input':
                         progress = runner.read_json(folder / execution.PROGRESS)
                         execution.journal(folder, progress, state='stopped', gate=None, failureKind='stopped')
@@ -522,7 +534,7 @@ class RemoteJobs:
                     db.execute("UPDATE tasks SET state='stopping' WHERE id=?", (task_id,))
                     run_dir = folder / 'run'
                     run_dir.mkdir(exist_ok=True)
-                    atomic_text(run_dir / runner.STOP_FILE, now())
+                    runner.atomic_write_text(run_dir / runner.STOP_FILE, now())
                     if (run_dir / 'state.json').is_file():
                         runner.stop_payload(run_dir)
             return self.get_task(task_id)

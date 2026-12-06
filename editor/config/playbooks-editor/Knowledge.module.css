@@ -1465,3 +1465,105 @@
   font-size: 13px;
   cursor: pointer;
 }
+
+.accountsPage,
+.integrationPage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.accountPanels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  align-items: start;
+  gap: 16px;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+.accountPanels > article {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+
+.integrationContent {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 22px 20px;
+}
+
+.integrationContent h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.integrationContent p {
+  margin: 0 0 12px;
+}
+
+.integrationContent a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--fg);
+  text-underline-offset: 3px;
+}
+
+.integrationClients {
+  margin: 14px 0 12px;
+  padding: 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+
+.integrationClient {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 60px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.integrationClient h3 {
+  margin: 0 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.integrationClient p {
+  margin: 0;
+  font-size: 12px;
+}
+
+.integrationConfigured {
+  color: var(--status-success);
+}
+
+.integrationPage :is(button, a):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.integrationPage button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.skillsPanel {
+  margin-bottom: 24px;
+}
+
+.integrationSection {
+  margin-top: 28px;
+}
+
+.skillsPanel [role='status']:empty {
+  display: none;
+}

@@ -57,6 +57,7 @@ MODE_REFRESH_SECONDS = 600
 MODE_EVERYWHERE_DAYS = 30
 MAX_MODE_RULES = 8
 MODE_GOALS = {
+    "solo": "finish the task with one agent, a short handoff, and local checks",
     "passive": "watch the session's own spend and quota, and hand bounded units to cheaper workers, Codex first while its subscription has room, without a playbook",
     "save": "spend as little as possible: keep small work with the lead and send bounded units to the cheapest capable tier",
     "balanced": "delegate only when the playbook says it pays, on the tier each unit needs",
@@ -5489,7 +5490,8 @@ def effective_mode(state: Dict[str, Any], here: Path) -> Tuple[Optional[str], Op
     if state["everywhere"]:
         return None, state["everywhere"]
     if state.get("passive", True) and os.environ.get("CODING_OPUS_PASSIVE") != "0":
-        return "default", {"goal": "passive", "care": "normal", "rules": []}
+        goal = "passive" if os.environ.get("CODING_OPUS_PASSIVE") == "1" else "solo"
+        return "default", {"goal": goal, "care": "normal", "rules": []}
     return None, None
 
 
@@ -5563,7 +5565,8 @@ def mode_reminder(mode: Dict[str, Any], everywhere: bool) -> str:
     goal = mode.get("goal") if mode.get("goal") in MODE_GOALS else "balanced"
     where = "in every project" if everywhere else "for this project"
     parts = [
-        f"Coding Opus orchestration is on {where}, so the user does not need to call it.",
+        (f"Coding Opus economy mode is on {where}." if goal == "solo" else
+         f"Coding Opus orchestration is on {where}, so the user does not need to call it."),
         f"Goal: {goal}, {MODE_GOALS[goal]}.",
     ]
     if mode.get("care") == "careful":
@@ -5571,6 +5574,11 @@ def mode_reminder(mode: Dict[str, Any], everywhere: bool) -> str:
     rules = [rule for rule in mode.get("rules") or [] if isinstance(rule, str)]
     if rules:
         parts.append("User rules: " + "; ".join(rules) + ".")
+    if goal == "solo":
+        parts.append("Use the current agent. Prefer a lighter model or lower effort at task start when the client offers it. "
+                     "Recall only relevant context. Run existing Git, tests, lint and build checks locally. "
+                     "Request a second agent only when the user explicitly asks.")
+        return " ".join(parts)
     if goal == "freestyle":
         parts.append(MODE_FREESTYLE + " '/coding off' turns this off here.")
         return " ".join(parts)
@@ -5608,7 +5616,21 @@ def hook_output(stdin_text: str) -> str:
             save_mode_state(state)
         if mode.get("goal") == "passive":
             return passive_hook(event, cwd, mode, now)
-        return mode_reminder(mode, scope is None) + "\n" if event_name == "UserPromptSubmit" else ""
+        if event_name != "UserPromptSubmit":
+            return ""
+        reminder = mode_reminder(mode, scope is None)
+        if mode.get("goal") == "solo":
+            session = str(event.get("session_id") or event.get("thread_id") or f"cwd:{cwd.resolve()}")
+            path = passive_state_path(session)
+            cached = read_optional_json(path) or {}
+            check = cached.setdefault("check", {})
+            signature = hashlib.sha256(reminder.encode("utf-8")).hexdigest()
+            if check.get("soloBrief") == signature:
+                return ""
+            check["soloBrief"] = signature
+            path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_json(path, cached)
+        return reminder + "\n"
     except Exception:  # A hook must never block the user's prompt.
         return ""
 
@@ -7514,6 +7536,10 @@ def update_policy(args: argparse.Namespace, policy_path: Path) -> Dict[str, Any]
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    return _dispatch_cli(argv, legacy=False)
+
+
+def _dispatch_cli(argv: Optional[Sequence[str]] = None, *, legacy: bool) -> int:
     reconfigure = getattr(sys.stdout, "reconfigure", None)
     if reconfigure and (sys.stdout.encoding or "").lower().replace("-", "") != "utf8":
         reconfigure(encoding="utf-8")
@@ -7739,9 +7765,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     policy_parser.add_argument("--cheap-effort", nargs="*", metavar="PROVIDER=EFFORT")
     policy_parser.add_argument("--strong-model", nargs="*", metavar="PROVIDER=MODEL")
     args = parser.parse_args(argv)
+    if not legacy and args.command == "editor":
+        from editor_server import launch
+
+        policy_path = (args.policy or default_policy_path()).expanduser().resolve()
+        print(json.dumps(launch(policy_path, open_browser=not args.no_open), ensure_ascii=False))
+        return 0
 
     previous_session = os.environ.get("CODING_OPUS_SESSION")
     try:
+        if not legacy:
+            if args.command in {"run", "handoff", "new", "mode", "eval", "scaffold", "dry-run",
+                                "validate", "strategies", "playbook", "lead-handoff", "budget", "mark"}:
+                raise PlanError("A orquestração por playbooks foi desativada. Use o modo Econômico e os subagentes do cliente.")
+            if args.command == "hook":
+                return 0
         if args.command == "follow":
             if args._terminal:
                 if os.environ.get("CODING_OPUS_TERMINALS") == "0":

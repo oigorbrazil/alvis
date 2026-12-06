@@ -43,7 +43,7 @@ class ReportPageTest(unittest.TestCase):
     def call(self, *args):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = runner.main([str(arg) for arg in args])
+            code = runner._dispatch_cli([str(arg) for arg in args], legacy=True)
         return code, out.getvalue(), err.getvalue()
 
     def orchestrate(self):

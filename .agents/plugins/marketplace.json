@@ -7,7 +7,7 @@
     {
       "name": "coding",
       "version": "37.0.0",
-      "description": "Global second brain plus orchestration of CLI agents with playbooks that save context and quota.",
+      "description": "Global second brain, shared chat memory, and economical single-agent work.",
       "source": {
         "source": "local",
         "path": "./"

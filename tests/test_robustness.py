@@ -72,7 +72,7 @@ class RobustnessTest(unittest.TestCase):
     def call(self, *args):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = r.main(list(map(str, args)))
+            code = r._dispatch_cli(list(map(str, args)), legacy=True)
         return code, out.getvalue(), err.getvalue()
 
     def worker(self, **extra):
@@ -229,38 +229,12 @@ class RobustnessTest(unittest.TestCase):
                 _, state, _ = self.run_plan(worker, name=str(supported), budget={"maxReportedCostUsd": 1})
             self.assertEqual(state["workers"]["one"]["costCapUsd"], 1 if supported else None)
 
-    def test_detach_wait_and_incremental_usage(self):
-        run = self.root / "detached"
-        plan = self.plan(self.worker(args=[str(FAKE), "quiet", "2"], outputFormat="json"))
-        started = time.monotonic()
-        code, out, err = self.call("run", plan, "--run-dir", run, "--policy", self.policy, "--detach")
-        self.assertEqual(code, 0, err)
-        payload = json.loads(out)
-        self.assertEqual(payload["status"], "started")
-        self.assertLess(time.monotonic() - started, 2)
-        self.assertFalse(json.loads(self.call("wait", run, "--timeout", "0")[1])["done"])
-        def launched():
-            state = r.read_optional_json(run / "state.json") or {}
-            return state if state.get("workers", {}).get("one", {}).get("pid") else None
-        state = self.until(launched)
-        self.assertEqual(state["runnerPid"], payload["pid"])
-        self.assertEqual(state["budgetUsage"]["calls"], 1)
-        self.assertEqual(r.orchestration_usage(self.root)["calls"], 1)
-        waited = json.loads(self.call("wait", run, "--timeout", "10")[1])
-        self.assertTrue(waited.pop("done"))
-        status = json.loads(self.call("status", run, "--format", "json")[1])
-        waited.pop("generatedAt")
-        status.pop("generatedAt")
-        self.assertEqual(waited, status)
-        self.assertEqual(r.read_json(run / "state.json")["budgetUsage"]["reportedTokens"], 3)
-        self.assertIn('"status": "done"', (run / "runner.stdout.log").read_text(encoding="utf-8"))
-
     @unittest.skipUnless(os.name == "posix", "POSIX signals require POSIX")
     def test_posix_signals_write_stop_before_stopping_workers(self):
         for sig in (signal.SIGTERM, signal.SIGHUP):
             run = self.root / str(sig)
             plan = self.plan(self.worker(args=[str(FAKE), "quiet", "120"], outputFormat="json"))
-            process = subprocess.Popen([sys.executable, str(SCRIPT), "run", str(plan), "--run-dir", str(run), "--policy", str(self.policy)], stdout=subprocess.DEVNULL)
+            process = subprocess.Popen([sys.executable, str(Path(__file__).with_name("legacy_runner_fixture.py")), "run", str(plan), "--run-dir", str(run), "--policy", str(self.policy)], stdout=subprocess.DEVNULL)
             try:
                 self.until(lambda: (r.read_optional_json(run / "state.json") or {}).get("workers", {}).get("one", {}).get("pid"))
                 process.send_signal(sig)
@@ -294,7 +268,7 @@ class RobustnessTest(unittest.TestCase):
         run = self.root / "abrupt"
         pidfile = self.root / "descendant.pid"
         plan = self.plan(self.worker(args=[str(FAKE), "tree", str(pidfile)]))
-        process = subprocess.Popen([sys.executable, str(SCRIPT), "run", str(plan),
+        process = subprocess.Popen([sys.executable, str(Path(__file__).with_name("legacy_runner_fixture.py")), "run", str(plan),
                                     "--run-dir", str(run), "--policy", str(self.policy)],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
@@ -319,7 +293,7 @@ class RobustnessTest(unittest.TestCase):
         startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         startup.wShowWindow = subprocess.SW_HIDE
         process = subprocess.Popen(
-            [sys.executable, str(SCRIPT), "run", str(plan), "--run-dir", str(run), "--policy", str(self.policy)],
+            [sys.executable, str(Path(__file__).with_name("legacy_runner_fixture.py")), "run", str(plan), "--run-dir", str(run), "--policy", str(self.policy)],
             creationflags=subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP,
             startupinfo=startup, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
@@ -377,25 +351,6 @@ class RobustnessTest(unittest.TestCase):
             code, _, err = self.call("wait", self.root, "--timeout", timeout)
             self.assertEqual(code, 2)
             self.assertIn("--timeout must be between", err)
-
-    def test_detached_cli_survives_launcher_exit(self):
-        run = self.root / "launcher"
-        plan = self.plan(self.worker(args=[str(FAKE), "quiet", "1"], outputFormat="json"))
-        launched = subprocess.run(
-            [sys.executable, str(SCRIPT), "run", str(plan), "--run-dir", str(run),
-             "--policy", str(self.policy), "--detach"],
-            capture_output=True, timeout=10,
-        )
-        self.assertEqual(launched.returncode, 0, launched.stderr)
-        payload = json.loads(launched.stdout)
-        self.assertEqual(payload["status"], "started")
-        waited = subprocess.run(
-            [sys.executable, str(SCRIPT), "wait", str(run), "--timeout", "10"],
-            capture_output=True, timeout=15,
-        )
-        self.assertEqual(waited.returncode, 0, waited.stderr)
-        self.assertTrue(json.loads(waited.stdout)["done"])
-        self.assertEqual(r.read_json(run / "state.json")["status"], "done")
 
     @unittest.skipUnless(os.name == "nt", "Windows native fallback requires Windows")
     def test_recorded_pid_termination_survives_taskkill_timeout(self):

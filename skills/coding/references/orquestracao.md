@@ -12,7 +12,7 @@ Carregue esta referência com `guide orquestracao`; outras fases saem de `guide 
 
 - **Playbook** = as fases e os papéis.
 - **Perfil** = quais modelos cada tier usa (`base`, `savings`, `aggressive`).
-- **Objetivo** = quanto delegar com um modo ligado (`passive` por padrão; `save`, `balanced`,
+- **Objetivo** = quanto delegar com um modo ligado (`solo` por padrão; `passive`, `save`, `balanced`,
   `max`, `freestyle` quando pedidos).
 - **Estratégia do runner** = como uma onda roda (`economy`, `balanced`, `quality`, `research`,
   `parallel`, `rescue`).
@@ -93,7 +93,9 @@ orquestração atual: a que `new` iniciou, `use` escolheu ou o último `run` gra
 
 | Palavras | Fazer |
 | --- | --- |
-| uma tarefa, em palavras simples | orquestre-a como o resto deste arquivo descreve |
+| uma tarefa, em palavras simples | modo Econômico: uma IA faz a tarefa, consulta a Memória pertinente e roda as checagens locais |
+| `econômico` | `mode on --goal solo` |
+| `segunda opinião <tarefa>` | prepare uma onda `economy` com um único worker somente leitura e um brief de revisão limitado |
 | nada | `status`; sem orquestração atual, liste estes comandos em poucas linhas |
 | `guide [fase]` | listar as fases ou carregar uma referência da mesma cópia do runner |
 | `handoff <tarefa>`, “deixa o Codex fazendo em outra branch” | seguir `guide handoff`; devolver branch, worktree e resultados sem esperar integração |
@@ -176,7 +178,8 @@ de tempo, gasto ou cota vencer, inclusive em turnos longos de ferramenta.
   estimativa a preço de lista. É uma régua de assinatura, não uma fatura.
 - `/coding off` desliga neste projeto; `/coding off everywhere`, em todos. `/coding passive` liga
   explicitamente aqui.
-- `CODING_OPUS_PASSIVE=0` desliga só o padrão implícito; modos explícitos continuam valendo.
+- `CODING_OPUS_PASSIVE=1` opta pelo modo passivo como padrão. `0` desliga o modo implícito.
+  Modos explícitos continuam valendo.
 - Workers nunca recebem o contexto do hook. As regras globais do Coding Opus orientam o lead no
   Codex e no Claude a avaliar uma unidade delegável antes de trabalho substancial. Sem o hook,
   consulte `mode show` e `usage` pelo runner.
@@ -195,14 +198,16 @@ Veja [playbooks.md](playbooks.md) para os ajustes opcionais de `passive`.
      instruções permanentes que mandam seguir.
    - Trabalho pequeno ou acoplado fica com você.
 2. `mode on --everywhere` vale em todos os projetos por 30 dias desde a última vez que foi ligado;
-   chamar de novo renova, e `mode show` mostra `expiresAt`. Depois do prazo, volta o padrão passivo,
-   que não expira. `mode off` desliga aqui; `mode off --everywhere` desliga o padrão passivo em todo
+   chamar de novo renova, e `mode show` mostra `expiresAt`. Depois do prazo, volta o modo Econômico
+   como padrão. `mode off` desliga aqui; `mode off --everywhere` desliga o modo padrão em todo
    lugar, assim como `CODING_OPUS_PASSIVE=0`.
 3. `mode on` mantém ligado no projeto atual (a raiz do repositório, ou a pasta) até `mode off`, ou
    depois de 12 horas sem prompt. Um modo de projeto vence o padrão.
 
 Os dois modos aceitam as mesmas opções:
 
+- `--goal solo` mantém a tarefa em uma IA, usa contexto curto e roda checagens locais.
+  Uma segunda opinião depende de um pedido explícito.
 - `--goal save` gasta o mínimo; `max` tira o máximo dos agentes disponíveis; `balanced` (padrão)
   delega só quando o playbook diz que compensa.
 - `--goal freestyle` dispensa playbooks, planos e ondas: você trabalha normalmente e só vigia o

@@ -68,7 +68,7 @@ internal static class CodingOpus
         link.TargetPath = Application.ExecutablePath;
         link.Arguments = "";
         link.WorkingDirectory = AppFolder;
-        link.Description = "Editor de Playbooks da Coding Opus";
+        link.Description = "Coding Opus";
         link.IconLocation = Application.ExecutablePath + ",0";
         link.Save();
     }
@@ -173,7 +173,7 @@ internal static class CodingOpus
                     view.CoreWebView2.Navigate(address.AbsoluteUri);
                     if (smoke)
                     {
-                        await WaitForPlaybooks(view.CoreWebView2);
+                        await WaitForEditor(view.CoreWebView2);
                         window.VerifyCaptionTheme();
                         context.ExitThread();
                     }
@@ -225,14 +225,14 @@ internal static class CodingOpus
         catch (System.ComponentModel.Win32Exception) { }
     }
 
-    private static async Task WaitForPlaybooks(CoreWebView2 view)
+    private static async Task WaitForEditor(CoreWebView2 view)
     {
         for (int attempt = 0; attempt < 30; attempt++)
         {
-            if (await view.ExecuteScriptAsync("!!document.querySelector('.editor-body svg[class*=canvas]') && !document.querySelector('[data-startup-splash]')") == "true")
+            if (await view.ExecuteScriptAsync("!!document.querySelector('[data-coding-opus-ready] nav button[aria-current=page]')") == "true")
                 return;
             await Task.Delay(300);
         }
-        throw new InvalidOperationException("O editor não exibiu o canvas de Playbooks.");
+        throw new InvalidOperationException("O editor não concluiu o carregamento.");
     }
 }

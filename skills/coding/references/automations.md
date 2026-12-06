@@ -7,7 +7,8 @@ o computador. O serviço usa as pastas autorizadas na própria automação.
 
 O histórico e os cadastros existentes continuam no mesmo banco de dados.
 Agendas antigas que usavam o nome do projeto continuam resolvendo sua pasta
-e passam a guardar o caminho na próxima edição.
+e passam a guardar o caminho na próxima edição. Uma agenda antiga com playbook segue
+com o agente e o pedido que ela já tinha, em uma sessão nova.
 
 - **Pré-checagem:** comando de uma linha rodado na pasta antes das execuções agendadas. Código 0
   segue; outro código, erro ou tempo esgotado (padrão 60 s, até 600) registra `skipped_precheck`.
@@ -18,7 +19,7 @@ e passam a guardar o caminho na próxima edição.
   `skipped_unavailable`; erro ao iniciar registra `dispatch_failed`.
 - **Várias pastas:** cada horário inicia uma tarefa por pasta, com uma linha própria no
   histórico; uma pasta ocupada ou indisponível pula só ela.
-- **Opções:** modo só leitura ou escrita, modelo, playbook, worktree nova por execução (só
+- **Opções:** modo só leitura ou escrita, modelo, worktree nova por execução (só
   escrita) ou continuar a sessão da execução anterior (só com uma pasta; cai para sessão nova se
   ela sumiu).
 - **Histórico:** `queued`, `dispatching`, depois o estado da tarefa (`running`, `needs_input`,

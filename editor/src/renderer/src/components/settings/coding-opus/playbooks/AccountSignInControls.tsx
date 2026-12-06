@@ -5,7 +5,7 @@ import type {
   CodingOpusAccountLogin,
   CodingOpusAccountRow
 } from '../../../../../../shared/coding-opus'
-import { usePlaybooks } from './context'
+import { useT } from '@/lib/coding-opus-playbooks/i18n'
 import { Check, Hint, Section } from './fields'
 import styles from './Playbooks.module.css'
 
@@ -20,7 +20,7 @@ export function AccountSignInControls({
   busy: boolean
   act: AccountAction
 }) {
-  const { t } = usePlaybooks()
+  const t = useT()
   const [name, setName] = useState('')
   const [code, setCode] = useState('')
   const pending = login?.state === 'pending'
@@ -159,7 +159,7 @@ export function AccountRowActions({
   busy: boolean
   act: AccountAction
 }) {
-  const { t } = usePlaybooks()
+  const t = useT()
   const [confirm, setConfirm] = useState(false)
   const [deleteData, setDeleteData] = useState(false)
   if (confirm) {

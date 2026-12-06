@@ -122,7 +122,7 @@ def unix_launcher_files(kind, policy):
     icon = data / "icons" / "hicolor" / "128x128" / "apps" / "coding-opus.png"
     entry = "\n".join([
         "[Desktop Entry]", "Type=Application", f"Name={APP_NAME}",
-        "Comment=Coding Opus playbooks, second brain and memory", f"Exec={desktop_exec(command)}",
+        "Comment=Coding Opus second brain, memory and automations", f"Exec={desktop_exec(command)}",
         f"Icon={icon}", "Terminal=false", "Categories=Development;", "",
     ])
     files = {data / "applications" / "coding-opus.desktop": (entry.encode("utf-8"), 0o644)}
@@ -424,7 +424,7 @@ def main():
         if not binary:
             raise DesktopError("O aplicativo do Windows ainda não foi instalado.")
         command(binary, "--smoke")
-        print(json.dumps({"playbooks": True}))
+        print(json.dumps({"editor": True}))
         return 0
     from orchestrate import default_policy_path
     policy = (args.policy or default_policy_path()).expanduser().resolve()

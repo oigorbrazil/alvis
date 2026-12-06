@@ -60,7 +60,7 @@ class AccountsTest(unittest.TestCase):
     def call(self, *args):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = runner.main(["--session-id", "accounts-test", *(str(arg) for arg in args)])
+            code = runner._dispatch_cli(["--session-id", "accounts-test", *(str(arg) for arg in args)], legacy=True)
         return code, out.getvalue(), err.getvalue()
 
     def plan(self, name, **worker):

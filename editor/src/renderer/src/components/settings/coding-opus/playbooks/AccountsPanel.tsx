@@ -8,9 +8,9 @@ import type {
   CodingOpusAccountRow,
   CodingOpusAccounts
 } from '../../../../../../shared/coding-opus'
-import { usePlaybooks } from './context'
+import { useT } from '@/lib/coding-opus-playbooks/i18n'
 import { Hint, PanelHead, Section } from './fields'
-import { ProviderMark } from './ProviderMark'
+import { AgentIcon } from '@/lib/agent-catalog'
 import { AccountRowActions, AccountSignInControls } from './AccountSignInControls'
 import styles from './Playbooks.module.css'
 import { getIntlLocale } from '@/i18n/i18n'
@@ -38,7 +38,7 @@ function resetText(value: string): string {
 }
 
 function QuotaLine({ row }: { row: CodingOpusAccountRow }) {
-  const { t } = usePlaybooks()
+  const t = useT()
   const quota = row.quota
   if (!quota) {
     return <p className={styles.line}>{t('playbooks.accountNoQuota')}</p>
@@ -60,14 +60,14 @@ function QuotaLine({ row }: { row: CodingOpusAccountRow }) {
 }
 
 export function AccountsPanel({ provider }: { provider: CodingOpusAccountProvider }) {
-  const { t, s } = usePlaybooks()
+  const t = useT()
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [logins, setLogins] = useState<CodingOpusAccountLogin[]>([])
   const lastSelection = useRef<string | null>(null)
   const managed = typeof window.api?.codingOpus?.manageAccounts === 'function'
-  const label = s.catalog[provider]?.label ?? provider
+  const label = provider === 'codex' ? 'Codex' : 'Claude'
 
   const receive = useCallback(
     (result: CodingOpusAccountManagerResult) => {
@@ -196,7 +196,7 @@ export function AccountsPanel({ provider }: { provider: CodingOpusAccountProvide
       <PanelHead
         kind={t('playbooks.kindAccounts')}
         title={t('playbooks.accountsTitle', { provider: label })}
-        mark={<ProviderMark id={provider} size={16} />}
+        mark={<AgentIcon agent={provider} size={16} />}
       />
       <Hint>{t('playbooks.accountsHint')}</Hint>
       {error ? (

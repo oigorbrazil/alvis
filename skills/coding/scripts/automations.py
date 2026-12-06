@@ -283,12 +283,11 @@ class Automations:
         if not 0 <= grace <= 1440:
             raise AutomationError("A tolerância vai de 0 a 1440 minutos.")
         model = str(merged.get("model") or "").strip() or None
-        playbook = str(merged.get("playbook") or "").strip() or None
-        if (model and len(model) > 120) or (playbook and len(playbook) > 128):
-            raise AutomationError("Modelo ou playbook inválido.")
+        if model and len(model) > 120:
+            raise AutomationError("Modelo inválido.")
         return {"name": name, "prompt": prompt, "agent": merged["agent"], "project": projects[0],
                 "projects": json.dumps(projects), "mode": mode,
-                "model": model, "playbook": playbook, "isolate": int(isolate), "preset": merged.get("preset") or "daily",
+                "model": model, "playbook": None, "isolate": int(isolate), "preset": merged.get("preset") or "daily",
                 "cron": cron, "enabled": int(merged.get("enabled", True) is not False), "precheck": precheck,
                 "precheck_timeout": timeout, "grace_minutes": grace, "reuse_session": int(reuse)}
 
@@ -431,16 +430,17 @@ class Automations:
                 status = "skipped_precheck"
         if status == "dispatched":
             request = "automation-" + (run_id or str(uuid.uuid4()))
-            session = item["last_session"] if item["reuse_session"] else None
+            # A session left by a retired multi-phase plan cannot represent the entire task.
+            session = item["last_session"] if item["reuse_session"] and not item["playbook"] else None
             try:
                 try:
                     task = jobs.start(str(path), item["agent"], item["prompt"], request, item["mode"], item["model"],
-                                      session, playbook=item["playbook"], isolate=item["isolate"], folder=str(path))
+                                      session, isolate=item["isolate"], folder=str(path))
                 except RemoteError:
                     if not session:
                         raise
                     task = jobs.start(str(path), item["agent"], item["prompt"], request + "-fresh", item["mode"],
-                                      item["model"], None, playbook=item["playbook"], isolate=item["isolate"],
+                                      item["model"], None, isolate=item["isolate"],
                                       folder=str(path))
                 task_id = task["id"]
                 with self.db() as db:
@@ -523,7 +523,6 @@ def main(argv=None):
                              help="repita para rodar em mais de um projeto")
         command.add_argument("--mode", choices=MODES)
         command.add_argument("--model")
-        command.add_argument("--playbook")
         command.add_argument("--trigger", choices=PRESETS, dest="preset")
         command.add_argument("--time", help="HH:MM")
         command.add_argument("--day", type=int, help="0=domingo … 6=sábado, para weekly")
@@ -552,7 +551,7 @@ def main(argv=None):
         elif args.command == "runs":
             result = store.runs(args.id, args.limit)
         else:
-            data = {key: getattr(args, key) for key in ("name", "prompt", "agent", "projects", "mode", "model", "playbook",
+            data = {key: getattr(args, key) for key in ("name", "prompt", "agent", "projects", "mode", "model",
                                                          "preset", "cron", "precheck", "precheck_timeout", "grace_minutes",
                                                          "isolate", "reuse_session") if getattr(args, key) is not None}
             if args.time:

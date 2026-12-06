@@ -1,10 +1,9 @@
 {
   "name": "coding",
   "version": "37.0.0",
-  "description": "Mais performance e economia para a IA com dois pilares: memória (second brain global em Documentos) e orquestração inteligente de workers Codex, Claude Code, Antigravity, Kimi ou qualquer CLI.",
+  "description": "Coding Opus: second brain, memória de chats e modo Econômico com revisão sob demanda.",
   "license": "MIT",
   "keywords": [
-    "orchestration",
     "agents",
     "memory",
     "second-brain",

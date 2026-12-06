@@ -1,7 +1,7 @@
 {
   "name": "coding",
   "version": "37.0.0",
-  "description": "Coding Opus: a global second brain consulted before answering and planning, plus smart orchestration that hands bounded units to the cheapest capable Codex, Claude Code, Antigravity, Kimi or custom CLI worker.",
+  "description": "Coding Opus: shared chat memory, a global second brain, and economical single-agent work with on-demand native review.",
   "author": {
     "name": "oigorbrazil",
     "url": "https://github.com/oigorbrazil"
@@ -12,8 +12,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Coding Opus",
-    "shortDescription": "Remember before working, delegate only what is cheaper elsewhere.",
-    "longDescription": "Consults a global second brain of decisions and notes before answering or planning, then picks a playbook and hands bounded units to Codex, Claude Code, Antigravity, Kimi or a custom CLI on the cheapest capable model, watching quota and reporting what each worker did and cost.",
+    "shortDescription": "Shared memory and economical coding.",
+    "longDescription": "Coding Opus: shared chat memory, a global second brain, and economical single-agent work with on-demand native review.",
     "developerName": "oigorbrazil",
     "category": "Productivity",
     "capabilities": [
@@ -22,8 +22,8 @@
       "Write"
     ],
     "defaultPrompt": [
-      "Consult the second brain, then orchestrate this task with the cheapest capable workers",
-      "Report what the last orchestration did and what it cost"
+      "Consult the second brain and complete this task in economy mode",
+      "Find the latest checkpoint for this project"
     ]
   }
 }

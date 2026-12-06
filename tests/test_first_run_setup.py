@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,6 +11,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "skills" / "coding" / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+from opus_components import ComponentError, memory_scripts
+
 PROMPT = json.dumps({"hook_event_name": "UserPromptSubmit", "cwd": str(ROOT), "prompt": "oi"})
 
 
@@ -25,9 +29,16 @@ class FirstRunSetupTest(unittest.TestCase):
         self.env = {**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home),
                     "CODING_OPUS_BRAIN": str(self.brain), "CODING_OPUS_HOME": str(self.state),
                     "CODING_OPUS_PASSIVE": "0", "CODING_OPUS_TERMINALS": "0"}
-        for key in ("CODING_OPUS_AUTO_SETUP", "CODING_OPUS_POLICY", "CODING_OPUS_WORKER"):
+        for key in ("CODING_OPUS_AUTO_SETUP", "CODING_OPUS_POLICY", "CODING_OPUS_WORKER", "CODEX_HOME", "CLAUDE_CONFIG_DIR"):
             self.env.pop(key, None)
         self.marker = self.root / "state" / "setup.json"
+
+    def install_memory_fixture(self):
+        try:
+            source = memory_scripts().parent
+        except ComponentError:
+            self.skipTest("O teste de integração requer a Memory Opus instalada.")
+        shutil.copytree(source, self.home / ".agents" / "skills" / "memory-opus")
 
     def first_run(self, **extra):
         code = ("import hook, json, sys; sys.stdout.reconfigure(encoding='utf-8'); "
@@ -38,6 +49,7 @@ class FirstRunSetupTest(unittest.TestCase):
         return result.stdout
 
     def test_first_prompt_creates_the_brain_and_rules_once(self):
+        self.install_memory_fixture()
         message = self.first_run()
         self.assertIn("se configurar sozinho", message)
         self.assertIn(str(self.brain), message)
@@ -48,17 +60,24 @@ class FirstRunSetupTest(unittest.TestCase):
         self.assertEqual(self.first_run(), "")
 
     def test_an_existing_brain_is_reused_untouched(self):
+        self.install_memory_fixture()
         self.brain.mkdir()
         (self.brain / "minha-nota.md").write_text("x", encoding="utf-8")
         self.assertIn("reaproveitado", self.first_run())
         self.assertEqual(sorted(path.name for path in self.brain.iterdir()), ["minha-nota.md"])
 
     def test_a_setup_made_by_hand_is_only_remembered(self):
+        self.install_memory_fixture()
         rules = self.home / ".claude" / "CLAUDE.md"
         rules.parent.mkdir()
         rules.write_text("<!-- coding-opus:inicio -->\nregras\n<!-- coding-opus:fim -->\n", encoding="utf-8")
         self.assertEqual(self.first_run(), "")
         self.assertTrue(self.marker.is_file())
+        self.assertFalse(self.brain.exists())
+
+    def test_missing_memory_points_to_the_installer_and_preserves_the_home(self):
+        self.assertIn("Memory Opus", self.first_run())
+        self.assertFalse(self.marker.exists())
         self.assertFalse(self.brain.exists())
 
     def test_it_can_be_turned_off(self):
@@ -67,6 +86,7 @@ class FirstRunSetupTest(unittest.TestCase):
         self.assertFalse(self.brain.exists())
 
     def test_the_hook_reports_the_setup_in_utf8(self):
+        self.install_memory_fixture()
         # Run as Claude Code does: event on stdin, context on stdout, any console code page.
         result = subprocess.run([sys.executable, "-S", str(SCRIPTS / "hook.py")], input=PROMPT.encode("utf-8"),
                                 env={**self.env, "PYTHONIOENCODING": "cp1252"}, capture_output=True, timeout=60)

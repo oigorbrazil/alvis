@@ -49,7 +49,7 @@ temporário como local do second brain. Os passos abaixo valem para ele.
 6. Mostre o caminho, se a pasta foi criada ou reaproveitada, as pastas e os arquivos de regras
    tocados (a saída JSON do `install` traz tudo). Use `--dry-run` para prévia.
 
-No Windows, `brain.py install` instala o aplicativo de Playbooks para o usuário e cria o atalho
+No Windows, `brain.py install` instala o aplicativo do Coding Opus para o usuário e cria o atalho
 Coding Opus no menu Iniciar, sem pedir confirmação. O aplicativo abre ao concluir a primeira
 instalação. Rode esse comando mesmo com o second brain já criado quando a tarefa for configurar
 a skill e o aplicativo. A primeira abertura do editor também instala o aplicativo se ele estiver

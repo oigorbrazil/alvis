@@ -11,6 +11,12 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "skills/coding/scripts" if (ROOT / "skills/coding/scripts").is_dir() else ROOT / "coding/scripts"
 sys.path.insert(0, str(SCRIPTS))
+from opus_components import ComponentError, memory_scripts
+try:
+    memory_scripts()
+except ComponentError:
+    raise unittest.SkipTest("O teste de integração requer a Memory Opus instalada.")
+
 import brain
 from chat_memory import ChatMemory, capture_hook, claude_ancestors, project_key
 from chat_memory_import import import_chats
@@ -376,6 +382,8 @@ class ChatMemoryTest(unittest.TestCase):
             {"id": "old", "role": "user", "content": "Mensagem coberta pelo checkpoint"}], title="Origem")
         self.memory.checkpoint(origin, "Corrigi o filtro", "Executar teste de regressão")
         self.memory.save("claude", "source", project, [
+            {"id": "earlier", "role": "user", "content": "Fora do limite de trechos"},
+            {"id": "follow-up", "role": "user", "content": "Confira outra vez"},
             {"id": "new", "role": "assistant", "content": "Resultado novo"}])
         event = self.event("UserPromptSubmit", cwd=project,
                            prompt=f"Coding Opus continuation: {origin}\n\nConfira os testes")
@@ -384,6 +392,7 @@ class ChatMemoryTest(unittest.TestCase):
         self.assertIn("Data do checkpoint", first)
         self.assertIn("Executar teste de regressão", first)
         self.assertIn("Resultado novo", first)
+        self.assertNotIn("Fora do limite de trechos", first)
         self.assertNotIn("Mensagem coberta pelo checkpoint", first)
         for payload in (event, {**event, "turn_id": "second", "prompt": "Confira de novo"}):
             context = capture_hook(self.memory, "codex", payload)["hookSpecificOutput"]["additionalContext"]

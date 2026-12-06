@@ -10,7 +10,11 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "skills/coding/scripts" if (ROOT / "skills/coding/scripts").is_dir() else ROOT / "coding/scripts"
 sys.path.insert(0, str(SCRIPTS))
-from chat_memory import ChatMemory
+from opus_components import ComponentError
+try:
+    from chat_memory import ChatMemory
+except ComponentError:
+    ChatMemory = None
 from remote_jobs import RemoteError, RemoteJobs
 
 
@@ -23,7 +27,8 @@ class TaskStoreTest(unittest.TestCase):
         project.mkdir()
         brain = self.root / "brain"
         brain.mkdir()
-        ChatMemory(str(brain)).enable()
+        if ChatMemory is not None:
+            ChatMemory(str(brain)).enable()
         self.config = {"state_dir": str(self.root / "state"), "projects": {"project": str(project.resolve())},
                        "brain": str(brain),
                        "allow_write": False}
@@ -62,8 +67,11 @@ class TaskStoreTest(unittest.TestCase):
         self.finished(followup["id"])
         sessions = self.jobs.list_sessions()
         self.assertEqual(len(sessions), 1)
-        memory = ChatMemory(self.config["brain"])
-        self.assertEqual(len(memory.read(sessions[0]["memory_id"])["messages"]), 4)
+        if ChatMemory is not None:
+            memory = ChatMemory(self.config["brain"])
+            self.assertEqual(len(memory.read(sessions[0]["memory_id"])["messages"]), 4)
+        else:
+            self.assertFalse(sessions[0]["memory_id"])
 
     def test_explicit_agent_transfer_and_project_boundary(self):
         first = self.jobs.start("project", "claude", "Review", "first")
@@ -144,11 +152,13 @@ class TaskStoreTest(unittest.TestCase):
             self.jobs.start("project", "claude", "Different", "one")
         self.assertEqual(len(self.launches), 1)
 
+    @unittest.skipIf(ChatMemory is None, "O teste de integração requer a Memory Opus instalada.")
     def test_private_request_does_not_enter_shared_memory(self):
         task = self.jobs.start("project", "codex", "não registre este pedido privado", "private")
         self.finished(task["id"])
         self.assertEqual(ChatMemory(self.config["brain"]).search(), [])
 
+    @unittest.skipIf(ChatMemory is None, "O teste de integração requer a Memory Opus instalada.")
     def test_disabled_memory_is_not_backfilled_after_reenabling(self):
         memory = ChatMemory(self.config["brain"])
         (memory.root / "config.json").write_text('{"enabled":false}', encoding="utf-8")

@@ -26,6 +26,8 @@ PREFIX = "skills/coding/"
 API = "https://api.github.com/repos/" + REPOSITORY
 RAW = "https://raw.githubusercontent.com/" + REPOSITORY
 SKILL_ROOT = Path(__file__).resolve().parent.parent
+LOCAL_BUILD_FILE = ".coding-opus-local-build.json"
+LOCAL_BUILD_MESSAGE = "Esta instalação acompanha um build local do Coding Opus. Atualize a partir do repositório local."
 UPDATE_HOWTO = (
     "Para atualizar, rode de novo `npx skills add oigorbrazil/coding-opus --skill coding -g`; "
     "com o plugin do Claude Code, atualize o marketplace em /plugin."
@@ -90,8 +92,19 @@ def install_kind(root=SKILL_ROOT):
     return "skills"
 
 
+def local_build(root):
+    """An explicitly deployed checkout stays on the local update channel."""
+    try:
+        data = json.loads((root / LOCAL_BUILD_FILE).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return {"commit": None}
+    sha = data.get("commit") if isinstance(data, dict) else None
+    return {"commit": sha[:7] if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha) else None}
+
+
 def scan(root, fetch):
-    commit = fetch(f"{API}/commits/{BRANCH}")
     commit = fetch(f"{API}/commits/{BRANCH}")
     try:
         sha = commit["sha"]
@@ -117,14 +130,16 @@ def scan(root, fetch):
             continue
         if not same_file(data, item.get("sha")):
             changed.append(relative)
+    build = local_build(root)
     report = {
         "upToDate": not changed and not missing,
         "version": local_version(root),
         "latest": {"commit": sha[:7], "date": date, "title": title},
         "changed": sorted(changed),
         "missing": sorted(missing),
-        "howto": UPDATE_HOWTO,
-        "canApply": install_kind(root) == "skills",
+        "howto": LOCAL_BUILD_MESSAGE if build is not None else UPDATE_HOWTO,
+        "localBuild": build,
+        "canApply": install_kind(root) == "skills" and build is None,
     }
     return report, sha, remote
 
@@ -170,6 +185,8 @@ def apply(root=SKILL_ROOT, fetch=fetch_json, download=fetch_bytes):
         raise UpdateError("Esta cópia é o plugin do Claude Code: atualize o marketplace em /plugin.")
     if kind == "git":
         raise UpdateError("Esta cópia é um repositório git: atualize com git pull.")
+    if local_build(root) is not None:
+        raise UpdateError(LOCAL_BUILD_MESSAGE)
     report, commit, remote = scan(root, fetch)
     paths = report["changed"] + report["missing"]
     downloads = {}
@@ -180,6 +197,8 @@ def apply(root=SKILL_ROOT, fetch=fetch_json, download=fetch_bytes):
         if blob_hash(data) != sha:
             raise UpdateError(f"O arquivo baixado não confere com o GitHub: {relative}. Nada foi alterado.")
         downloads[relative] = (target, data, mode == "100755")
+    if local_build(root) is not None:
+        raise UpdateError(LOCAL_BUILD_MESSAGE)
     for relative, (target, data, executable) in downloads.items():
         try:
             write_file(target, data, executable)

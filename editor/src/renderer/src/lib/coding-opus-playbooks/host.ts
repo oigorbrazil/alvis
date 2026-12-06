@@ -15,11 +15,19 @@ function codingOpusApi(): NonNullable<typeof window.api.codingOpus> {
 }
 
 export function orchestratorPlaybooks(): Promise<SkillPlaybooks> {
-  return codingOpusApi().readPlaybooks()
+  const api = codingOpusApi()
+  if (!api.readPlaybooks) {
+    throw new Error('Playbooks are unavailable.')
+  }
+  return api.readPlaybooks()
 }
 
 export async function orchestratorSavePlaybooks(text: string): Promise<SkillPlaybooks> {
-  const result = await codingOpusApi().savePlaybooks(text)
+  const api = codingOpusApi()
+  if (!api.savePlaybooks) {
+    throw new Error('Playbook editing is unavailable.')
+  }
+  const result = await api.savePlaybooks(text)
   if (!result.ok) {
     throw new Error(result.error)
   }

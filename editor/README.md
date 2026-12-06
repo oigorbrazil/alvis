@@ -1,6 +1,6 @@
 # Coding Opus editor
 
-Source of the page that `orchestrate.py editor` serves: the playbooks editor (flowchart, inspector,
+Source of the page that `editor_server.py --launch` serves: the playbooks editor (flowchart, inspector,
 usage, accounts), Second Brain, Memory and Reminders. The build folds everything into one
 self-contained file, `skills/coding/assets/editor.html`, so the skill itself never needs Node.
 
@@ -28,4 +28,4 @@ npm run build      # writes out/editor.html and copies it to skills/coding/asset
 ```
 
 Set `CODING_OPUS_EDITOR_NO_COPY=1` to build into `out/` without touching the skill. After a build,
-check the page with `orchestrate.py editor` and copy the skill to wherever it is installed.
+check the page with `editor_server.py --launch` and copy the skill to wherever it is installed.

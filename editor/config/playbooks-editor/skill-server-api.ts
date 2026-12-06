@@ -4,17 +4,11 @@ import type {
   CodingOpusAccountManagerResult,
   CodingOpusAccountsResult,
   CodingOpusCommandResult,
-  CodingOpusGeneratedPlaybook,
-  CodingOpusGenerationRequest,
-  CodingOpusModelCatalogResult,
-  CodingOpusPlaybooks,
-  CodingOpusPlaybooksSaveResult,
   CodingOpusUsageSnapshot
 } from '../../src/shared/coding-opus'
 import type { LibraryKind } from './knowledge-model'
-import type { DetectedCli } from '../../src/renderer/src/lib/coding-opus-playbooks/cliDetection'
 
-// The page is served by `orchestrate.py editor` on 127.0.0.1 with a one-time token in the hash.
+// The page is served by `editor_server.py` on 127.0.0.1 with a one-time token in the hash.
 const token = new URLSearchParams(window.location.hash.slice(1)).get('token') ?? ''
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -29,6 +23,74 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   }
   return body
 }
+
+export type ComponentName = 'memory-opus' | 'orchestration-opus'
+export type ComponentInstall = 'missing' | 'managed' | 'local' | 'existing'
+export type OpusComponent = {
+  name: ComponentName
+  codex: ComponentInstall
+  claude: ComponentInstall
+}
+type ComponentsResult = { ok: true; components: OpusComponent[] } | { ok: false; error: string }
+
+export const readComponents = (signal?: AbortSignal) =>
+  call<ComponentsResult>('/api/components', { signal })
+
+export const manageComponent = (name: ComponentName, action: 'install' | 'update') =>
+  call<ComponentsResult>('/api/components', {
+    method: 'POST',
+    body: JSON.stringify({ name, action })
+  })
+
+export type Context7Client = 'codex' | 'claude'
+export type Context7Status =
+  | 'ready'
+  | 'configured'
+  | 'existing-disabled'
+  | 'existing-config'
+  | 'missing-client'
+  | 'missing-runtime'
+  | 'check-error'
+
+type Context7Result =
+  | { ok: true; clients: Record<Context7Client, Context7Status> }
+  | { ok: false; error: string }
+
+export const readContext7 = (signal?: AbortSignal) =>
+  call<Context7Result>('/api/integrations/context7', { signal })
+
+export const configureContext7 = (client: Context7Client) =>
+  call<Context7Result>('/api/integrations/context7', {
+    method: 'POST',
+    body: JSON.stringify({ client })
+  })
+
+export type RtkSavings = {
+  total_commands: number
+  total_input: number
+  total_output: number
+  total_saved: number
+  avg_savings_pct: number
+}
+
+export type RtkStatus = {
+  state: 'installed' | 'missing' | 'other-rtk' | 'check-error'
+  version: string | null
+  /** The command that installs RTK on this system; the editor never runs it. */
+  install: string
+  clients: Partial<Record<Context7Client, 'ready' | 'configured'>>
+  savings: RtkSavings | null
+}
+
+type RtkResult = ({ ok: true } & RtkStatus) | { ok: false; error: string }
+
+export const readRtk = (signal?: AbortSignal) => call<RtkResult>('/api/integrations/rtk', { signal })
+
+export const changeRtk = (client: Context7Client, action: 'enable' | 'disable') =>
+  call<RtkResult>('/api/integrations/rtk', {
+    method: 'POST',
+    body: JSON.stringify({ client, action })
+  })
 
 export async function libraryCall<T>(
   request: { kind: LibraryKind | 'review' | 'reminders'; action: string; [key: string]: unknown },
@@ -45,30 +107,9 @@ export async function libraryCall<T>(
   return result.value
 }
 
-export const readEditorPlaybooks = (signal = AbortSignal.timeout(15000)) =>
-  call<CodingOpusPlaybooks>('/api/playbooks', { signal })
-
 /** The `window.api.codingOpus` surface the editor reads, served by the skill's local server. */
 export function createCodingOpusApi() {
   return {
-    readPlaybooks: readEditorPlaybooks,
-    savePlaybooks: (text: string) =>
-      call<CodingOpusPlaybooksSaveResult>('/api/playbooks', {
-        method: 'POST',
-        body: JSON.stringify({ text })
-      }).catch((error: unknown): CodingOpusPlaybooksSaveResult => ({
-        ok: false,
-        error: error instanceof Error ? error.message : String(error)
-      })),
-    playbooksStamp: () => call<{ stamp: number }>('/api/stamp').then((body) => body.stamp),
-    modelCatalog: () =>
-      call<CodingOpusModelCatalogResult>('/api/models').catch(
-        (error: unknown): CodingOpusModelCatalogResult => ({ ok: false, error: String(error) })
-      ),
-    detectClis: () =>
-      call<{ ok: true; clis: DetectedCli[] } | { ok: false; error: string }>('/api/clis').catch(
-        (error: unknown) => ({ ok: false as const, error: String(error) })
-      ),
     readAccounts: () =>
       call<CodingOpusAccountsResult>('/api/accounts').catch(
         (error: unknown): CodingOpusAccountsResult => ({ ok: false, error: String(error) })
@@ -79,11 +120,6 @@ export function createCodingOpusApi() {
         body: JSON.stringify(request)
       }),
     readUsage: () => call<CodingOpusCommandResult<CodingOpusUsageSnapshot>>('/api/usage'),
-    generatePlaybook: (request: CodingOpusGenerationRequest) =>
-      call<CodingOpusCommandResult<CodingOpusGeneratedPlaybook>>('/api/playbooks/generate', {
-        method: 'POST',
-        body: JSON.stringify(request)
-      }),
     orderAccounts: (provider: CodingOpusAccountProvider, names: string[]) =>
       call<CodingOpusAccountsResult>('/api/accounts/order', {
         method: 'POST',
@@ -126,7 +162,6 @@ export type Automation = {
   projects: string[]
   mode: 'read-only' | 'write'
   model: string | null
-  playbook: string | null
   isolate: boolean
   preset: AutomationPreset
   cron: string
@@ -201,7 +236,8 @@ export type UpdateReport = {
   changed: string[]
   missing: string[]
   howto: string
-  /** false for a Claude Code plugin copy or a git checkout: those update with their own tools. */
+  localBuild?: { commit: string | null } | null
+  /** False when this installation updates from a local checkout, marketplace, or Git. */
   canApply: boolean
 }
 

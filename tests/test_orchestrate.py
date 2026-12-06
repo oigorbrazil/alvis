@@ -84,7 +84,7 @@ class Fixtures(unittest.TestCase):
     def call(self, *args):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = orchestrate.main([str(arg) for arg in args])
+            code = orchestrate._dispatch_cli([str(arg) for arg in args], legacy=True)
         return code, out.getvalue(), err.getvalue()
 
     def make_repo(self):
@@ -637,7 +637,7 @@ class GuardTest(Fixtures):
     def test_a_mode_stays_on_for_the_project_and_reminds_every_prompt(self):
         repo = self.make_repo()
         (repo / "src").mkdir()
-        self.assertIn("Coding Opus passive", self.hook(repo))
+        self.assertIn("Coding Opus economy mode", self.hook(repo))
         code, out, err = self.call("mode", "on", "--cwd", repo / "src", "--care", "careful", "--rule", "a partir de agora preciso ir com cuidado")
         self.assertEqual(code, 0, err)
         self.assertEqual(Path(json.loads(out)["scope"]), repo.resolve())
@@ -648,12 +648,12 @@ class GuardTest(Fixtures):
         self.assertIn("Goal: save", reminder)
         self.assertIn("Careful: read before writing", reminder)
         self.assertIn("User rules: a partir de agora preciso ir com cuidado.", reminder)
-        self.assertIn("Coding Opus passive", self.hook(self.root))
+        self.assertIn("Coding Opus economy mode", self.hook(self.root))
         with mock.patch.object(sys, "stdin", io.StringIO("not json")):
             self.assertEqual(self.call("hook")[:2], (0, ""))
 
         with mock.patch.object(orchestrate.time, "time", return_value=time.time() + orchestrate.MODE_IDLE_SECONDS + 1):
-            self.assertIn("Coding Opus passive", self.hook(repo))
+            self.assertEqual(self.hook(repo), "")
         self.assertEqual(self.call("mode", "on", "--cwd", repo, "--clear-rules")[0], 0)
         self.assertNotIn("User rules", self.hook(repo))
         self.assertEqual(self.call("mode", "off", "--goal", "max", "--cwd", repo)[0], 2)
@@ -697,16 +697,18 @@ class GuardTest(Fixtures):
         self.call("mode", "on", "--cwd", repo, "--goal", "save")
         self.assertNotIn("with no playbook, plan or waves", self.hook(repo))
 
-    def test_the_plugin_hook_and_command_point_at_the_runner(self):
+    def test_plugin_has_a_setup_hook_and_no_post_tool_orchestration(self):
         hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))
-        for event, timeout in (("UserPromptSubmit", 10), ("PostToolUse", 5)):
-            entry = hooks["hooks"][event][0]["hooks"][0]
-            self.assertEqual(entry["timeout"], timeout)
-            self.assertIn("${CLAUDE_PLUGIN_ROOT}/skills/coding/scripts/hook.py\"", entry["command"])
-            self.assertIn('"${CODING_OPUS_PYTHON}" -S ', entry["command"])
-            self.assertNotIn(" || ", entry["command"])
-        self.assertEqual(sorted(p.name for p in (ROOT / "skills").iterdir()), ["coding"])
-        self.assertIn("## Comandos curtos", (SKILL / "SKILL.md").read_text(encoding="utf-8"))
+        self.assertEqual(set(hooks["hooks"]), {"UserPromptSubmit"})
+        entry = hooks["hooks"]["UserPromptSubmit"][0]["hooks"][0]
+        self.assertIn('${CLAUDE_PLUGIN_ROOT}/skills/coding/scripts/hook.py"', entry["command"])
+        self.assertIn('"${CODING_OPUS_PYTHON}" -S ', entry["command"])
+
+    def test_public_cli_refuses_retired_orchestration_commands(self):
+        for args in (("run", "missing.json"), ("handoff", "Task"), ("mode", "on")):
+            with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(orchestrate.main(list(args)), 2)
+                self.assertIn("desativada", err.getvalue())
 
     def test_stop_ends_the_running_worker_and_skips_the_queued_one(self):
         workers = [
@@ -717,7 +719,7 @@ class GuardTest(Fixtures):
         folder = self.root / "orchestration"
         run_dir = folder / "01-slow"
         process = subprocess.Popen(
-            [sys.executable, str(SCRIPT), "run", str(plan), "--run-dir", str(run_dir), "--policy", str(self.policy)],
+            [sys.executable, str(Path(__file__).with_name("legacy_runner_fixture.py")), "run", str(plan), "--run-dir", str(run_dir), "--policy", str(self.policy)],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
