@@ -214,37 +214,54 @@ def active_memory_projects(settings):
             continue
         path, label = item.get("path"), item.get("label")
         if isinstance(path, str) and Path(path).is_absolute():
-            scope = project_key(path)
+            scope = project_key(os.path.normpath(path))
             if scope:
-                projects[scope] = {"path": path, "label": (
-                    label.strip() if isinstance(label, str) else "") or Path(path).name or path}
+                aliases = item.get("aliases")
+                chats = item.get("chats")
+                projects[scope] = {
+                    "path": path,
+                    "label": (label.strip() if isinstance(label, str) else "") or Path(path).name or path,
+                    "aliases": [project_key(os.path.normpath(alias)) for alias in aliases
+                                if isinstance(alias, str) and Path(alias).is_absolute()]
+                    if isinstance(aliases, list) else [],
+                    "chats": [tuple(chat) for chat in chats if isinstance(chat, list) and len(chat) == 2
+                              and all(isinstance(part, str) and part for part in chat)]
+                    if isinstance(chats, list) else [],
+                }
     return projects
 
 
 def conversation_index(memory, group, query, page, provider="", projects_only=False, active_projects=None):
     active_projects = active_projects or {}
-    roots = sorted(active_projects, key=len, reverse=True)
+    scopes_by_root = {alias: scope for scope, project in active_projects.items()
+                      for alias in project.get("aliases", ()) if alias}
+    scopes_by_root.update({scope: scope for scope in active_projects})
+    roots = sorted(scopes_by_root, key=len, reverse=True)
+    scopes_by_chat = {chat: scope for scope, project in active_projects.items() for chat in project.get("chats", ())}
 
-    def scope_for(path):
+    def scope_for(path, agent, source_session):
         key = project_key(path)
-        if not key or not roots:
-            return key
-        normalized = os.path.normpath(key)
-        return next((root for root in roots if normalized == root or normalized.startswith(root + os.sep)), key)
+        if key:
+            normalized = os.path.normpath(key)
+            for root in roots:
+                if normalized == root or normalized.startswith(root + os.sep):
+                    return scopes_by_root[root]
+        return scopes_by_chat.get((agent, source_session), key)
 
     def label_for(path, scope):
         active = active_projects.get(scope)
         return active["label"] if active else Path(path).name or "Geral"
 
     with memory.connect() as db:
-        db.create_function("memory_scope", 1, scope_for, deterministic=True)
+        db.create_function("memory_scope", 3, scope_for, deterministic=True)
         db.execute("BEGIN")
-        where = f"""(? = '' OR memory_scope(s.project) = ?) AND (? = '' OR s.agent = ?) AND
+        scope = "memory_scope(s.project, s.agent, s.source_session)"
+        where = f"""(? = '' OR {scope} = ?) AND (? = '' OR s.agent = ?) AND
             (? = '' OR instr(lower(({DISPLAY_TITLE}) || ' ' || ({AUTOMATIC_TITLE}) || ' ' || s.summary || ' ' || s.agent), lower(?)) > 0
              OR EXISTS (SELECT 1 FROM messages m WHERE m.session_id=s.id AND instr(lower(m.content), lower(?)) > 0))"""
         params = (group, "" if group == "@general" else group, provider, provider, query, query, query)
         rows = db.execute(f"""SELECT s.id,s.agent,s.source_session,s.created,s.updated,s.parent,s.project,
-            memory_scope(s.project) AS scope, CASE WHEN {where} THEN 1 ELSE 0 END AS matches
+            {scope} AS scope, CASE WHEN {where} THEN 1 ELSE 0 END AS matches
             FROM sessions s ORDER BY s.updated DESC,s.id""", params).fetchall()
         origins = {}
         session_keys = {}
@@ -323,7 +340,8 @@ def conversation_index(memory, group, query, page, provider="", projects_only=Fa
                     primary["related"] = [entry(other) for other_key, other in in_scope[thread].items()
                                           if other_key != key]
                 entries.append(primary)
-    groups = [{"id": scope, **project, "active": True, "count": len(scopes.get(scope, ())),
+    groups = [{"id": scope, "path": project["path"], "label": project["label"], "active": True,
+               "count": len(scopes.get(scope, ())),
                "updated": projects[scope]["updated"] if scope in projects else None}
               for scope, project in active_projects.items()]
     groups.extend({"id": scope or "@general", "label": label_for(row["project"], scope),

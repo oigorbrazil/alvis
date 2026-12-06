@@ -3338,6 +3338,11 @@ def worker_environment(
     environment = {key: value for key, value in os.environ.items() if key != "CLAUDECODE" and (
         not re.search(r"(?:^|_)(TOKEN|KEY|SECRET|PASSWORD|CREDENTIALS)$", key, re.IGNORECASE)
         or key.upper().startswith(prefixes) or key.upper() in allowed)}
+    if provider == "codex" and os.name == "nt":
+        # An independent CLI must start its own sandbox, not attach to the desktop's registered Core.
+        desktop_transport = {"CODEX_WINDOWS_REGISTERED_CORE", "CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY",
+                             "CODEX_APP_RUNTIME_CLI_PATH", "CODEX_APP_TOOLS_PIPE_PATH"}
+        environment = {key: value for key, value in environment.items() if key.upper() not in desktop_transport}
     environment[WORKER_ENV_FLAG] = "1"
     if account_home and provider in ACCOUNT_PROVIDERS:
         environment[ACCOUNT_PROVIDERS[provider]["env"]] = account_home
@@ -5633,7 +5638,9 @@ def passive_usage(
         check["codexSignature"] = file_signature(source) if source else None
     if changed or "readings" not in check:
         readings = saved_usage(policy_path)
-        if reading:
+        cached_stamp = timestamp(readings.get("codex", {}).get("observedAt"))
+        transcript_stamp = timestamp(reading.get("observedAt")) if reading else None
+        if transcript_stamp and (cached_stamp is None or transcript_stamp >= cached_stamp):
             readings["codex"] = reading
         check["readings"] = readings
         check["usageSignature"] = usage_signature
@@ -5715,17 +5722,17 @@ def passive_spend_line(payload: Dict[str, Any], quota_text: str) -> str:
 
 
 def passive_brief(settings: Dict[str, Any]) -> str:
+    paths = [sys.executable, str(Path(__file__).resolve())]
+    invocation = ("& " + " ".join("'" + path.replace("'", "''") + "'" for path in paths)
+                  if os.name == "nt" else shlex.join(paths))
     return (
-        f"Use the coding skill; commands: python3 \"{Path(__file__).resolve()}\" <command>. "
-        "Coding Opus passive: work normally, without a playbook/plan/waves unless asked. Autonomously delegate cheaper "
-        "bounded scouting, checked edits, tests or finished-diff reviews; keep small/ambiguous/design/coupled "
-        "work and integration. Honor billing/passive.prefer: Codex first with fresh 5h/week below "
-        "quota.criticalThreshold; unused subscription quota expires. Use one-worker economy via "
-        "new/run --detach/wait; pin model/effort. If low/context-bound, use cheaper Agent haiku/sonnet. "
-        "Announce delegation in one line. Auto-delegate only to fresh-room subscription workers (default billing); "
-        "API/unknown/stale needs approval. "
-        f"Ask above {settings['askAboveWorkers']} parallel workers, on low providers, higher cost or past quota.stopAt. "
-        "Suggest /model sonnet once as routine spend climbs; user chooses. "
+        f"Use the coding skill; runner: {invocation} <command>. "
+        "Coding Opus passive: work normally without a playbook unless asked; check for a bounded worker "
+        "(scout, edit, test, review) before substantial work. Keep coupled work and integration with the lead. "
+        "Use one economy worker with fresh subscription quota; pin model/effort and announce briefly. "
+        "Run usage --refresh-subscriptions if quota is unknown or stale. "
+        "Honor billing and passive.prefer (Codex first by default). Ask before API, low or unknown quota, higher cost, "
+        f"past quota.stopAt or above {settings['askAboveWorkers']} parallel workers. "
         "/coding off: project; /coding off everywhere: all."
     )
 
@@ -7567,6 +7574,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         information_parser.add_argument("--json", action="store_true", help="JSON output (the default)")
         if command == "usage":
             information_parser.add_argument(
+                "--refresh-subscriptions", action="store_true", help="refresh Codex and Claude rate limits without a model request"
+            )
+            information_parser.add_argument(
                 "--refresh-claude", action="store_true", help="read Claude's quota now with a one-line Haiku call"
             )
             information_parser.add_argument(
@@ -7793,11 +7803,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 0
         if args.command in ("usage", "models"):
             policy_path = (args.policy or default_policy_path()).expanduser().resolve()
+            refresh = None
+            if args.command == "usage" and args.refresh_subscriptions:
+                from usage_refresh import UsageRefresh
+
+                refresh = UsageRefresh(policy_path).refresh(("codex", "claude"))
             if args.command == "usage" and args.refresh_claude and probe_claude_quota(policy_path) is None:
                 print("warning: Claude printed no rate-limit event, so its quota stays unknown", file=sys.stderr)
             if args.command == "usage" and args.refresh_agy and probe_agy_quota(policy_path) is None:
                 print("warning: Antigravity printed no quota buckets, so its quota stays unknown", file=sys.stderr)
-            payload = usage_payload(policy_path) if args.command == "usage" else models_payload(policy_path)
+            payload = usage_payload(policy_path, refresh=refresh is None) if args.command == "usage" else models_payload(policy_path)
+            if refresh is not None:
+                payload["refresh"] = refresh["statuses"]
             print(json.dumps(payload, indent=2, ensure_ascii=False))
             return 0
         if args.command == "account":

@@ -16,6 +16,7 @@ from chat_memory import ChatMemory, capture_hook, claude_ancestors, project_key
 from chat_memory_import import import_chats
 from chat_memory_setup import install
 from knowledge_library import KnowledgeLibrary, conversation, conversation_index
+from orchestrate import run_git
 
 SESSIONS = {"a": "0a0a0a0a-1111-4111-8111-000000000001", "b": "0b0b0b0b-2222-4222-8222-000000000002",
             "c": "0c0c0c0c-3333-4333-8333-000000000003", "d": "0d0d0d0d-4444-4444-8444-000000000004"}
@@ -369,6 +370,63 @@ class ChatMemoryTest(unittest.TestCase):
         self.assertEqual(search["entries"][0]["id"], first)
         self.assertEqual([row["id"] for row in search["entries"][0]["related"]], [second])
 
+    def test_hook_loads_the_linked_checkpoint_and_new_messages_once(self):
+        project = str(self.root)
+        origin = self.memory.save("claude", "source", project, [
+            {"id": "old", "role": "user", "content": "Mensagem coberta pelo checkpoint"}], title="Origem")
+        self.memory.checkpoint(origin, "Corrigi o filtro", "Executar teste de regressão")
+        self.memory.save("claude", "source", project, [
+            {"id": "new", "role": "assistant", "content": "Resultado novo"}])
+        event = self.event("UserPromptSubmit", cwd=project,
+                           prompt=f"Coding Opus continuation: {origin}\n\nConfira os testes")
+        first = capture_hook(self.memory, "codex", event)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("Origem · claude", first)
+        self.assertIn("Data do checkpoint", first)
+        self.assertIn("Executar teste de regressão", first)
+        self.assertIn("Resultado novo", first)
+        self.assertNotIn("Mensagem coberta pelo checkpoint", first)
+        for payload in (event, {**event, "turn_id": "second", "prompt": "Confira de novo"}):
+            context = capture_hook(self.memory, "codex", payload)["hookSpecificOutput"]["additionalContext"]
+            self.assertNotIn("Resultado novo", context)
+
+    def test_hook_asks_which_chat_to_resume_and_keeps_repository_boundaries(self):
+        repo = self.root.resolve() / "app"
+        nested = repo / "src"
+        other_repo = self.root.resolve() / "other-app"
+        nested.mkdir(parents=True)
+        other_repo.mkdir()
+        for folder in (repo, other_repo):
+            run_git(folder, ["init", "-q"])
+        for agent, name in (("claude", "Correção do filtro"), ("codex", "Documentação da busca")):
+            self.memory.save(agent, name, str(repo), [
+                {"id": "task", "role": "user", "content": "Corpo do histórico"}], title=name)
+        other = self.memory.save("claude", "other", str(other_repo), [
+            {"id": "other", "role": "assistant", "content": "Mensagem do outro repositório"}], title="Outro projeto")
+        unlinked = self.event("UserPromptSubmit", cwd=str(nested), prompt="Continue de onde parei")
+        context = capture_hook(self.memory, "codex", unlinked)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("Peça ao usuário para confirmar", context)
+        self.assertIn("Correção do filtro", context)
+        self.assertIn("Documentação da busca", context)
+        self.assertNotIn("Corpo do histórico", context)
+        self.assertNotIn("Outro projeto", context)
+        event = self.event("UserPromptSubmit", session_id="linked-other", cwd=str(nested),
+                           prompt=f"Coding Opus continuation: {other}")
+        context = capture_hook(self.memory, "codex", event)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("pertence a outro projeto", context)
+        self.assertNotIn("Mensagem do outro repositório", context)
+        [origin] = self.memory.search("Correção do filtro", project=str(repo))
+        linked = {**event, "session_id": "linked-here", "prompt": f"Coding Opus continuation: {origin['id']}"}
+        context = capture_hook(self.memory, "codex", linked)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("Corpo do histórico", context)
+
+    def test_explicit_resume_in_the_same_chat_loads_its_own_history(self):
+        capture_hook(self.memory, "codex", self.event("UserPromptSubmit", prompt="Meu pedido anterior"))
+        capture_hook(self.memory, "codex", self.event("Stop", last_assistant_message="Minha resposta anterior"))
+        resume = self.event("UserPromptSubmit", turn_id="next", prompt="Continue de onde paramos")
+        context = capture_hook(self.memory, "codex", resume)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("Minha resposta anterior", context)
+        self.assertNotIn("Continue de onde paramos", context)
+
     def test_memory_projects_show_recent_activity_and_provider_filters_keep_cross_chat_links(self):
         (self.root / "00-Inbox").mkdir()
         original = self.memory.save("claude", "origin", "/old", [
@@ -398,22 +456,27 @@ class ChatMemoryTest(unittest.TestCase):
     def test_active_projects_group_subfolders_and_preserve_history_search(self):
         project = self.root / "sites"
         subtree = project / "community"
+        previous = self.root / "previous" / "sites"
         old = self.root / "sites-archive"
         claude = self.memory.save("claude", "community", str(subtree), [], title="Community")
         codex = self.memory.save("codex", "sites", str(project), [], title="Sites")
+        moved = self.memory.save("codex", "before-move", str(previous / "scripts"), [], title="Previous workspace")
         archived = self.memory.save("codex", "archived", str(old), [], title="Archived task")
+        selected = self.memory.save("codex", "selected", str(old), [], title="Migrated chat")
         settings = self.root / "memory-projects.json"
-        settings.write_text(json.dumps([{"path": project.as_posix(), "label": "sites"}]), encoding="utf-8")
+        settings.write_text(json.dumps([{"path": project.as_posix(), "label": "sites",
+                                         "aliases": [previous.as_posix()],
+                                         "chats": [["codex", "selected"]]}]), encoding="utf-8")
         library = KnowledgeLibrary(self.root / "policy.json")
         listing = {"kind": "memory", "action": "list"}
         with mock.patch.object(brain, "brain_path", return_value=self.root):
             projects = library.action({**listing, "projectsOnly": True})["value"]["groups"]
             self.assertEqual([(p["label"], p["count"], p.get("active", False)) for p in projects],
-                             [("sites", 2, True), ("sites-archive", 1, False)])
+                             [("sites", 4, True), ("sites-archive", 1, False)])
             view = library.action({**listing, "group": projects[0]["id"]})["value"]
             self.assertEqual(view["providers"], ["claude", "codex"])
             self.assertEqual({(p["id"], p["group"]) for p in view["entries"]},
-                             {(claude, "sites"), (codex, "sites")})
+                             {(claude, "sites"), (codex, "sites"), (moved, "sites"), (selected, "sites")})
             filtered = library.action({**listing, "group": projects[0]["id"], "provider": "claude"})["value"]
             self.assertEqual([p["id"] for p in filtered["entries"]], [claude])
             search = library.action({**listing, "query": "Archived task"})["value"]

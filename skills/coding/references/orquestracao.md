@@ -112,7 +112,7 @@ orquestração atual: a que `new` iniciou, `use` escolheu ou o último `run` gra
 | `contas`, `account list` | `account list`; mostre, por provedor, as contas na ordem de uso, se cada uma está logada e a cota dela |
 | `account add <codex\|claude> <nome>` | cria uma conta própria do Coding Opus e abre o login no terminal do usuário. O usuário faz o login |
 | `account order <provedor> <nomes...>`, `account remove <provedor> <nome>` | mudar a ordem de uso (inclua `default` para a conta própria do CLI) ou tirar uma conta; `--delete-home` apaga a pasta e o login só com o ok do usuário |
-| `usage` | `usage`; `--refresh-claude` quando a leitura do Claude estiver ausente ou velha, `--refresh-agy` idem para o Antigravity; mostre janelas, resets e idade |
+| `usage` | `usage`; `--refresh-subscriptions` atualiza a cota de Codex e Claude sem enviar pedido a um modelo. `--refresh-agy` lê a do Antigravity. Mostre janelas, resets e idade |
 | `models` | `models`; mostre preços, ranks e idade dos preços |
 | `editor`, "mostre os playbooks" | `editor`, que abre o editor de playbooks (código em `editor/` na raiz do repositório) num servidor local em 127.0.0.1; o botão Salvar grava a cópia do usuário. A seção Contas da lateral mostra as contas de cada provedor, com origem e cota, e muda a ordem de uso. Sem Python, edite o YAML como em [manual.md](manual.md) |
 | `list` | `list`; `use <pasta>` torna uma delas a atual de novo |
@@ -159,9 +159,9 @@ se perde.
 - Quando o Codex estiver baixo, ou a unidade precisar do contexto desta conversa, use os
   subagentes mais baratos do próprio agente. No Claude Code, é a ferramenta Agent com
   `model: haiku` ou `sonnet`, e um esforço fixo quando houver.
-- Cota desconhecida não é prova de folga: pergunte antes de rotear com leituras desconhecidas ou
-  velhas, sem atualizar o Claude a partir de um hook. Subagentes mais baratos seguem as mesmas
-  regras de cobrança e cota.
+- Se a leitura de Codex ou Claude estiver ausente ou velha, rode `usage --refresh-subscriptions`
+  antes de decidir. Se ela continuar desconhecida, peça o ok antes de usar o provedor. Subagentes
+  seguem as mesmas regras de cobrança e cota.
 
 **Como avisar.** Diga em uma linha ao delegar, sem pedir confirmação: "Passando a varredura de
 testes ao Codex (5h em 4%) para poupar o Opus."
@@ -177,8 +177,9 @@ de tempo, gasto ou cota vencer, inclusive em turnos longos de ferramenta.
 - `/coding off` desliga neste projeto; `/coding off everywhere`, em todos. `/coding passive` liga
   explicitamente aqui.
 - `CODING_OPUS_PASSIVE=0` desliga só o padrão implícito; modos explícitos continuam valendo.
-- Workers nunca recebem o contexto do hook. Sem o hook, rode `mode show` no início da sessão e
-  depois de uma compactação, e `spend`/`usage` antes de trabalho substancial.
+- Workers nunca recebem o contexto do hook. As regras globais do Coding Opus orientam o lead no
+  Codex e no Claude a avaliar uma unidade delegável antes de trabalho substancial. Sem o hook,
+  consulte `mode show` e `usage` pelo runner.
 
 Veja [playbooks.md](playbooks.md) para os ajustes opcionais de `passive`.
 

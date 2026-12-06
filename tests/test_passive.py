@@ -351,7 +351,17 @@ class PassiveTest(unittest.TestCase):
         brief = r.passive_brief(r.PASSIVE_DEFAULTS)
         self.assertIn("coding skill", brief)
         self.assertIn(str(SCRIPT.resolve()), brief)
+        if os.name == "nt":
+            self.assertIn("runner: & '", brief)
         self.assertLessEqual(len(brief.split()), 87 + 25)
+
+    def test_passive_usage_keeps_fresher_codex_rate_limits(self):
+        old = self.save_quota(percent=3, observed=self.now - 3600)
+        latest = self.save_quota(percent=42)
+        with mock.patch.object(r, "codex_quota", return_value=old):
+            usage, _ = r.passive_usage({}, self.policy, self.now, scan=True)
+        self.assertEqual(usage["providers"]["codex"]["observedAt"], latest["observedAt"])
+        self.assertEqual(usage["providers"]["codex"]["windows"]["5h"]["usedPercent"], 42)
 
     def response(self, identity="a", model="claude-opus-5-5", input_tokens=100,
                  output_tokens=10, cache_read_input_tokens=900, cache_creation_input_tokens=20, **fields):

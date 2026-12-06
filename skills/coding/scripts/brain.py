@@ -214,7 +214,20 @@ def rules_block(location: str, folders: List[str], extra: List[str], generated: 
         "status inbox.", "",
         "Frontmatter: id (YYYYMMDD-HHMM), title, area, type (nota, meeting, decisao, estudo, ideia ou "
         "daily), tags (lista), status (inbox, ativo ou arquivado), created e updated. Preserve o id nas "
-        "edições.", END,
+        "edições.", "",
+        "### Orquestração de tarefas", "",
+        "Esta orientação é para o lead. Workers com `CODING_OPUS_WORKER=1` executam só o brief. "
+        "Quando o pedido incluir investigação em vários arquivos, testes independentes, edição mecânica "
+        "com checagem ou revisão de um diff, avalie a delegação antes de começar a implementação. "
+        "Carregue a skill coding, consulte o modo do projeto e escolha uma unidade concreta para um "
+        "worker quando a orquestração estiver ligada. Um worker pode revisar ou testar em paralelo "
+        "enquanto você implementa ou integra. Mudanças pequenas e etapas acopladas ficam com o lead.", "",
+        "Se a leitura de cota estiver velha ou faltar, use `usage --refresh-subscriptions` pelo "
+        "runner da skill antes de decidir. Com cota fresca disponível e assinatura configurada, "
+        "delegue uma unidade que compense conforme o guia. Se o provedor estiver indisponível, "
+        "a cota impedir o uso ou for necessária aprovação, informe o motivo concreto. Respeite "
+        "`mode off` e os limites salvos.", "",
+        END,
     ])
 
 

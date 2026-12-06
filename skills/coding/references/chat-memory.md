@@ -34,7 +34,16 @@ Não escreva hashes de confiança, use bypass ou declare captura ativa antes des
 Cada pedido registra texto, agente, ID do chat, data e pasta de trabalho. Stop captura a última
 resposta disponível. Um turno respondido não prova que a tarefa terminou. Workers da Coding Opus
 não escrevem nessa memória. Uma falha de escrita emite diagnóstico sem conteúdo e deixa o pedido seguir.
-O hook retorna apenas o ID e uma orientação curta, sem injetar conversas antigas como instruções.
+O hook retorna o ID de memória e orienta a salvar um checkpoint em marcos de trabalho.
+Ao vincular um chat com o marcador de **Continuar em**, o primeiro pedido recebe o último resumo,
+o próximo passo e até quatro mensagens posteriores ao checkpoint. O contexto vem identificado com
+o chat de origem, a data do checkpoint e o caminho para a fonte. Cada vínculo é carregado uma vez
+por chat de destino. O conteúdo recuperado serve de referência.
+
+Para retomar um chat já aberto, diga **Continue de onde parei**. O hook recupera o contexto dessa
+conversa. Em um chat novo sem vínculo, ele apresenta títulos de conversas do mesmo repositório
+para confirmação. Em pastas sem Git, a consulta usa a pasta exata. Um vínculo de outro repositório
+exige escolher uma nova origem para a recuperação automática.
 
 Sem hook, em um cliente com acesso local e à skill, registre o pedido antes de trabalhar
 

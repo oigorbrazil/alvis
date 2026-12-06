@@ -118,6 +118,15 @@ class AccountsTest(unittest.TestCase):
         names = [entry["name"] for entry in json.loads(out)["providers"]["codex"]]
         self.assertEqual(names, ["default", "work"])
 
+    def test_windows_codex_worker_does_not_inherit_desktop_transport(self):
+        desktop = {"CODEX_WINDOWS_REGISTERED_CORE": "1", "CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY": "test",
+                   "CODEX_APP_RUNTIME_CLI_PATH": "desktop.exe", "CODEX_APP_TOOLS_PIPE_PATH": "test-pipe"}
+        with mock.patch.dict(os.environ, desktop), mock.patch.object(runner.os, "name", "nt"):
+            environment = runner.worker_environment("codex")
+        self.assertTrue(desktop.keys().isdisjoint(environment))
+        self.assertEqual(environment["CODEX_HOME"], str(self.codex))
+        self.assertEqual(environment[runner.WORKER_ENV_FLAG], "1")
+
     def test_worker_environment_points_the_cli_at_the_account_home(self):
         env = runner.worker_environment("codex", None, str(self.root / "accounts" / "codex" / "work"))
         self.assertEqual(env["CODEX_HOME"], str(self.root / "accounts" / "codex" / "work"))
