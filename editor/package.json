@@ -1,7 +1,7 @@
 {
   "name": "coding-opus-editor",
   "private": true,
-  "description": "Source of the Coding Opus local app; `npm run build` writes skills/coding/assets/editor.html.",
+  "description": "Source of the Opus Agent local app; `npm run build` writes skills/coding/assets/editor.html.",
   "type": "module",
   "scripts": {
     "build": "vite build --config config/playbooks-editor/vite.config.mjs",

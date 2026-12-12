@@ -1,4 +1,6 @@
 import os
+import io
+import zipfile
 import plistlib
 import shlex
 import shutil
@@ -13,6 +15,29 @@ sys.path.insert(0, str(SCRIPTS))
 import desktop_editor  # noqa: E402
 
 NO_SSH = {key: "" for key in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY")}
+
+
+class NativePackageTest(unittest.TestCase):
+    def package(self, extra=None):
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w") as archive:
+            archive.writestr(desktop_editor.NAME, b"native-executable-fixture")
+            archive.writestr("LICENSE.txt", b"MIT")
+            if extra:
+                archive.writestr(extra, b"unexpected")
+        return stream.getvalue()
+
+    def test_native_package_unpacks_without_webview_dependencies(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            desktop_editor.unpack(self.package(), Path(temporary))
+            self.assertEqual({p.name for p in Path(temporary).iterdir()}, {desktop_editor.NAME, "LICENSE.txt"})
+
+    def test_native_package_rejects_extra_and_traversal_paths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            for name in ("extra.dll", "../outside.txt"):
+                with self.subTest(name=name), self.assertRaises(desktop_editor.DesktopError):
+                    desktop_editor.unpack(self.package(name), Path(temporary))
+            self.assertEqual(list(Path(temporary).iterdir()), [])
 
 
 class UnixLauncherTest(unittest.TestCase):
@@ -43,7 +68,7 @@ class UnixLauncherTest(unittest.TestCase):
         self.platform("darwin")
         with mock.patch.object(desktop_editor.subprocess, "run") as run:
             path = desktop_editor.ensure_installed(self.policy)
-            self.assertEqual(path, self.home / "Applications" / "Coding Opus.app")
+            self.assertEqual(path, self.home / "Applications" / "Opus Agent.app")
             info = plistlib.loads((path / "Contents" / "Info.plist").read_bytes())
             self.assertEqual((info["CFBundleExecutable"], info["CFBundleIconFile"]), ("coding-opus", "AppIcon"))
             script = (path / "Contents" / "MacOS" / "coding-opus").read_text(encoding="utf-8")
@@ -63,7 +88,7 @@ class UnixLauncherTest(unittest.TestCase):
             path = desktop_editor.ensure_installed(self.policy)
         self.assertEqual(path, data / "applications" / "coding-opus.desktop")
         entry = dict(line.split("=", 1) for line in path.read_text(encoding="utf-8").splitlines() if "=" in line)
-        self.assertEqual(entry["Name"], "Coding Opus")
+        self.assertEqual(entry["Name"], "Opus Agent")
         self.assertIn(desktop_editor.desktop_exec(["--policy", str(self.policy)]), entry["Exec"])
         self.assertTrue(entry["Exec"].endswith("--launch"))
         self.assertEqual(Path(entry["Icon"]).read_bytes(), desktop_editor.ICON.read_bytes())
@@ -110,14 +135,15 @@ class DesktopShortcutTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name) / "Editor"
-        self.desktop = Path(temp.name) / "Desktop"
+        self.desktop = Path(temp.name) / "\u00c1rea de Trabalho"
         self.desktop.mkdir(parents=True)
         self.old = self.root / "old" / desktop_editor.NAME
         self.new = self.root / "new" / desktop_editor.NAME
         for binary in (self.old, self.new):
             binary.parent.mkdir(parents=True)
             binary.write_bytes(b"")
-        self.link = self.desktop / "Coding Opus.lnk"
+        self.link = self.desktop / "Opus Agent.lnk"
+        self.former = self.desktop / "Coding Opus.lnk"
 
     def shell(self, script, **env):
         import subprocess
@@ -125,23 +151,41 @@ class DesktopShortcutTest(unittest.TestCase):
                               capture_output=True, encoding="utf-8", check=True,
                               env={**os.environ, **env}).stdout.strip()
 
-    def make_link(self, target):
+    def make_link(self, target, link=None):
         self.shell("$l=(New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK);"
-                   "$l.TargetPath=$env:TARGET;$l.Save()", LINK=str(self.link), TARGET=str(target))
+                   "$l.TargetPath=$env:TARGET;$l.Save()", LINK=str(link or self.link), TARGET=str(target))
 
-    def target(self):
+    def target(self, link=None):
         return self.shell("(New-Object -ComObject WScript.Shell).CreateShortcut($env:LINK).TargetPath",
-                          LINK=str(self.link))
+                          LINK=str(link or self.link))
 
     def test_no_shortcut_is_created(self):
         self.assertEqual(desktop_editor.refresh_desktop_shortcut(self.new, self.root, self.desktop), "absent")
-        self.assertFalse(self.link.exists())
+        self.assertEqual(list(self.desktop.iterdir()), [])
 
     def test_an_old_release_shortcut_follows_the_update(self):
         self.make_link(self.old)
         self.assertEqual(desktop_editor.refresh_desktop_shortcut(self.new, self.root, self.desktop), "updated")
         self.assertTrue(os.path.samefile(self.target(), self.new))
         self.assertEqual(desktop_editor.refresh_desktop_shortcut(self.new, self.root, self.desktop), "current")
+
+    def test_a_shortcut_with_the_former_name_and_program_follows_the_update(self):
+        legacy = self.old.with_name(desktop_editor.LEGACY_EXE)
+        legacy.write_bytes(b"")
+        self.make_link(legacy, self.former)
+        self.assertEqual(desktop_editor.refresh_desktop_shortcut(self.new, self.root, self.desktop), "updated")
+        self.assertTrue(os.path.samefile(self.target(self.former), self.new))
+        self.assertFalse(self.link.exists())
+
+    def test_both_names_are_handled_separately(self):
+        other = self.root.parent / "Other" / desktop_editor.NAME
+        other.parent.mkdir()
+        other.write_bytes(b"")
+        self.make_link(other, self.former)
+        self.make_link(self.old)
+        self.assertEqual(desktop_editor.refresh_desktop_shortcut(self.new, self.root, self.desktop), "updated")
+        self.assertTrue(os.path.samefile(self.target(), self.new))
+        self.assertTrue(os.path.samefile(self.target(self.former), other))
 
     def test_a_shortcut_to_something_else_is_left_alone(self):
         other = self.root.parent / "Other" / desktop_editor.NAME

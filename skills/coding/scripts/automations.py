@@ -24,7 +24,7 @@ import uuid
 AGENTS = ("claude", "codex")
 MODES = ("read-only", "write")
 PRESETS = ("hourly", "daily", "weekdays", "weekly", "cron")
-FINAL = ("completed", "dispatch_failed", "skipped_precheck", "skipped_missed", "skipped_unavailable")
+FINAL = ("completed", "dispatch_failed", "skipped_precheck", "skipped_missed", "skipped_unavailable", "skipped_no_changes")
 TASK_STATUS = {"starting": "running", "running": "running", "stopping": "running", "needs_input": "needs_input",
                "completed": "completed", "failed": "failed", "stopped": "stopped"}
 DEFAULT_GRACE_MINUTES = 60
@@ -148,7 +148,7 @@ def describe(item):
 
 COLUMNS = ("id", "name", "prompt", "agent", "project", "mode", "model", "playbook", "isolate", "preset", "cron",
            "enabled", "precheck", "precheck_timeout", "grace_minutes", "reuse_session", "next_run", "last_run",
-           "last_session", "created", "updated", "projects")
+           "last_session", "created", "updated", "projects", "check_mode", "check_script")
 BOOLEAN = ("isolate", "enabled", "reuse_session")
 
 
@@ -182,6 +182,11 @@ class Automations:
                 db.execute("ALTER TABLE automations ADD COLUMN projects TEXT")
             if "project" not in {row[1] for row in db.execute("PRAGMA table_info(runs)")}:
                 db.execute("ALTER TABLE runs ADD COLUMN project TEXT")
+            existing = {row[1] for row in db.execute('PRAGMA table_info(automations)')}
+            for column, definition in (('check_mode', "TEXT NOT NULL DEFAULT 'none'"), ('check_script', 'TEXT')):
+                if column not in existing:
+                    db.execute(f'ALTER TABLE automations ADD COLUMN {column} {definition}')
+            db.execute('CREATE TABLE IF NOT EXISTS check_states(automation_id TEXT, project TEXT, fingerprint TEXT, PRIMARY KEY(automation_id,project))')
 
     @contextmanager
     def db(self):
@@ -285,11 +290,21 @@ class Automations:
         model = str(merged.get("model") or "").strip() or None
         if model and len(model) > 120:
             raise AutomationError("Modelo inválido.")
+        check_mode = merged.get('check_mode') or 'none'
+        check_script = str(merged.get('check_script') or '').strip() or None
+        if check_mode not in ('none', 'git_changes', 'script'):
+            raise AutomationError('Escolha uma checagem local válida.')
+        if precheck and check_mode != 'none':
+            raise AutomationError('Use a checagem local ou o comando avançado, um de cada vez.')
+        if check_mode == 'script' and (not check_script or Path(check_script).is_absolute()
+                                       or '..' in Path(check_script).parts or Path(check_script).suffix.lower() not in ('.py', '.ps1')):
+            raise AutomationError('Escolha um arquivo .py ou .ps1 relativo à pasta do projeto.')
         return {"name": name, "prompt": prompt, "agent": merged["agent"], "project": projects[0],
                 "projects": json.dumps(projects), "mode": mode,
                 "model": model, "playbook": None, "isolate": int(isolate), "preset": merged.get("preset") or "daily",
                 "cron": cron, "enabled": int(merged.get("enabled", True) is not False), "precheck": precheck,
-                "precheck_timeout": timeout, "grace_minutes": grace, "reuse_session": int(reuse)}
+                "precheck_timeout": timeout, "grace_minutes": grace, "reuse_session": int(reuse),
+                'check_mode': check_mode, 'check_script': check_script}
 
     def create(self, data, now=None):
         now = now or local_now()
@@ -315,6 +330,8 @@ class Automations:
         with self.lock, self.db() as db:
             db.execute(f"UPDATE automations SET {','.join(key + '=?' for key in item)} WHERE id=?",
                        (*item.values(), automation_id))
+            if any(item.get(key) != current.get(key) for key in ('prompt', 'agent', 'check_mode', 'check_script')):
+                db.execute('DELETE FROM check_states WHERE automation_id=?', (automation_id,))
         return self.show(automation_id)
 
     def remove(self, automation_id):
@@ -322,6 +339,7 @@ class Automations:
             if not db.execute("DELETE FROM automations WHERE id=?", (automation_id,)).rowcount:
                 raise AutomationError("Automação não encontrada.")
             db.execute("DELETE FROM runs WHERE automation_id=?", (automation_id,))
+            db.execute('DELETE FROM check_states WHERE automation_id=?', (automation_id,))
 
     def show(self, automation_id):
         with self.db() as db:
@@ -422,12 +440,29 @@ class Automations:
         path = self.folder_of(project, config)
         path = path.resolve() if path is not None and path.is_dir() else None
         status, task_id, detail = "dispatched", None, None
+        fingerprint = None
         if path is None:
             status, detail = "skipped_unavailable", "A pasta não existe mais."
         elif trigger == "schedule" and item["precheck"]:
             detail = self.precheck(item, path)
             if detail:
                 status = "skipped_precheck"
+        elif trigger == 'schedule' and item.get('check_mode', 'none') != 'none':
+            from automation_checks import git_fingerprint, script_wakes
+            try:
+                timeout = min(item['precheck_timeout'], 60)
+                if item['check_mode'] == 'git_changes':
+                    fingerprint = git_fingerprint(path, timeout)
+                    with self.db() as db:
+                        previous = db.execute('SELECT fingerprint FROM check_states WHERE automation_id=? AND project=?', (item['id'], project)).fetchone()
+                    wake = not previous or previous[0] != fingerprint
+                else:
+                    wake = script_wakes(path, item['check_script'], timeout)
+                if not wake:
+                    status, detail = 'skipped_no_changes', 'Sem novidades na checagem local. Nenhuma chamada à IA.'
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                # A failed check must not silently suppress potentially important work.
+                detail = 'Checagem indisponível; o agente executará normalmente. ' + str(error)[:250]
         if status == "dispatched":
             request = "automation-" + (run_id or str(uuid.uuid4()))
             # A session left by a retired multi-phase plan cannot represent the entire task.
@@ -445,6 +480,8 @@ class Automations:
                 task_id = task["id"]
                 with self.db() as db:
                     db.execute("UPDATE automations SET last_session=? WHERE id=?", (task.get("session_id"), item["id"]))
+                    if fingerprint:
+                        db.execute('INSERT INTO check_states VALUES(?,?,?) ON CONFLICT(automation_id,project) DO UPDATE SET fingerprint=excluded.fingerprint', (item['id'], project, fingerprint))
             except RemoteError as error:
                 busy = "em andamento" in str(error)
                 status, detail = ("skipped_unavailable" if busy else "dispatch_failed"), str(error)
@@ -529,6 +566,8 @@ def main(argv=None):
         command.add_argument("--cron")
         command.add_argument("--precheck")
         command.add_argument("--precheck-timeout", type=int, dest="precheck_timeout")
+        command.add_argument("--check-mode", choices=("none", "git_changes", "script"), dest="check_mode")
+        command.add_argument("--check-script", dest="check_script", help="script .py ou .ps1 relativo à pasta do projeto")
         command.add_argument("--grace-minutes", type=int, dest="grace_minutes")
         toggle = command.add_mutually_exclusive_group()
         toggle.add_argument("--enabled", action="store_true", default=None)
@@ -552,7 +591,7 @@ def main(argv=None):
             result = store.runs(args.id, args.limit)
         else:
             data = {key: getattr(args, key) for key in ("name", "prompt", "agent", "projects", "mode", "model",
-                                                         "preset", "cron", "precheck", "precheck_timeout", "grace_minutes",
+                                                         "preset", "cron", "precheck", "precheck_timeout", "check_mode", "check_script", "grace_minutes",
                                                          "isolate", "reuse_session") if getattr(args, key) is not None}
             if args.time:
                 hour, _, minute = args.time.partition(":")

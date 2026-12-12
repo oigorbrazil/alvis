@@ -3,3 +3,7 @@ __pycache__/
 .venv/
 editor/node_modules/
 editor/out/
+dist/
+relay-state/
+native-desktop/bin/
+native-desktop/obj/

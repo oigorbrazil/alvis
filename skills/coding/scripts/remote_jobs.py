@@ -177,7 +177,7 @@ class RemoteJobs:
         return path.resolve()
 
     def start(self, project, agent, prompt, request_id, mode='read-only', model=None, session_id=None, *,
-              playbook=None, isolate=False, account=None, _inherit=None, folder=None):
+              playbook=None, isolate=False, account=None, _inherit=None, folder=None, intent=None, runtime=None):
         """`folder` is only for local callers (automations): the panel and the phone always pass a project key,
         and their later actions on that session still go through the project list, so they cannot reach it."""
         if agent not in ("claude", "codex"):
@@ -217,6 +217,9 @@ class RemoteJobs:
             raise RemoteError(str(error)) from error
         options = {'playbook': playbook, 'isolate': isolate, 'account': account,
                    'source': _inherit['id'] if _inherit else None}
+        app_workspace = self.config.get("agent_workspace")
+        if app_workspace:
+            options.update(intent=intent, requested_model=model)
         with self.lock:
             self.refresh()
             with self.db() as db:
@@ -227,7 +230,8 @@ class RemoteJobs:
                     known_options = decode_options(dict(existing))
                     if ((session_id and owner['id'] != session_id) or existing['prompt'] != prompt
                             or owner['project'] != project or owner['agent'] != agent or owner['mode'] != mode
-                            or owner['model'] != model or any(known_options.get(key, False if key == 'isolate' else None) != value
+                            or (not app_workspace and owner['model'] != model)
+                            or any(known_options.get(key, False if key == 'isolate' else None) != value
                                                             for key, value in options.items())):
                         raise RemoteError("request_id já pertence a outro pedido")
                     return self.task_snapshot(dict(existing), owner)
@@ -238,7 +242,8 @@ class RemoteJobs:
                 if session_id:
                     session = self.own_session(db, session_id, project, folder is not None)
                     if any(session[key] != value for key, value in
-                           (("project", project), ("agent", agent), ("mode", mode), ("model", model))):
+                           (("project", project), ("agent", agent), ("mode", mode))) or (
+                               not app_workspace and session["model"] != model):
                         raise RemoteError("Sessão incompatível com projeto, agente, modelo ou modo")
                     if not session["native_id"]:
                         raise RemoteError('O agente não deixou uma sessão nativa. Use Continuar com contexto.')
@@ -265,6 +270,10 @@ class RemoteJobs:
                 effective_account = session.get('account') or account or execution.policy_account(self.policy_path, agent, local)
                 worker = {'id': 'remote', 'provider': agent, 'mode': mode, 'cwd': str(cwd), 'task': prompt,
                           'timeoutSeconds': self.config.get('timeout_seconds', 1200)}
+                if self.config.get("agent_workspace"):
+                    worker["tier"] = "standard"
+                    if runtime:
+                        worker['opusRuntime'] = runtime
                 if session.get('native_id'):
                     worker['resume'] = session['native_id']
                 if effective_account:
@@ -287,7 +296,7 @@ class RemoteJobs:
                     base = runner.run_git(cwd, ['rev-parse', 'HEAD']).decode().strip()
                     with self.db() as db:
                         db.execute('UPDATE sessions SET branch=?,base_commit=? WHERE id=?', (worker['branch'], base, session_id))
-                memory = enabled_memory(self.config.get("brain"), prompt)
+                memory = None if self.config.get("agent_workspace") else enabled_memory(self.config.get("brain"), prompt)
                 if memory:
                     memory_id = memory.save(agent, "remote:" + session_id, str(path),
                                             [{"id": task_id, "role": "user", "content": prompt}], pending=task_id)
@@ -346,7 +355,11 @@ class RemoteJobs:
         script = Path(__file__).with_name("automation_task.py").resolve()
         command = [sys.executable, str(script), str(folder), str(self.policy_path)]
         plan = runner.read_json(folder / 'plan.json')
+        if self.config.get("agent_workspace"):
+            command += ["--provider", plan["workers"][0]["provider"]]
         env = execution.runner_environment(plan['workers'][0].get('account'))
+        if self.config.get("agent_workspace"):
+            env["OPUS_AGENT_MANAGED_CONVERSATION"] = "1"
         with (folder / "runner.log").open("wb") as log:
             return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                                     cwd=plan['workers'][0]['cwd'], env=env,

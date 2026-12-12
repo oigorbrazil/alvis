@@ -90,13 +90,13 @@ try {
     }
     $iconPath = Join-Path $work 'coding-opus.ico'
     Write-AppIcon $logoPath $iconPath
-    $binary = Join-Path $files 'Coding Opus.exe'
+    $binary = Join-Path $files 'Opus Agent.exe'
     $core = Join-Path $files 'Microsoft.Web.WebView2.Core.dll'
     $winforms = Join-Path $files 'Microsoft.Web.WebView2.WinForms.dll'
     $references = @('System.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll',
         'Microsoft.CSharp.dll', $core, $winforms) | ForEach-Object { '/reference:' + $_ }
     & $compiler /nologo /target:winexe /platform:anycpu /optimize+ "/win32icon:$iconPath" "/out:$binary" @references (Join-Path $PSScriptRoot 'CodingOpus.cs') (Join-Path $PSScriptRoot 'EditorWindow.cs')
-    if ($LASTEXITCODE -ne 0) { throw 'The Coding Opus application build failed.' }
+    if ($LASTEXITCODE -ne 0) { throw 'The Opus Agent application build failed.' }
     $package = Join-Path $work 'windows-editor.zip'
     [IO.Compression.ZipFile]::CreateFromDirectory($files, $package, [IO.Compression.CompressionLevel]::Optimal, $false)
     [IO.File]::Copy($package, $destination, $true)

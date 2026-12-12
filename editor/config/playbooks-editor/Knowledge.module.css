@@ -79,7 +79,7 @@
 
 .library {
   display: grid;
-  grid-template-columns: 208px minmax(245px, 340px) minmax(0, 1fr);
+  grid-template-columns: minmax(176px, 208px) minmax(216px, 320px) minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr);
   flex: 1 1 auto;
   min-width: 0;
@@ -96,8 +96,9 @@
   justify-content: space-between;
   gap: 12px 24px;
   min-width: 0;
-  padding: 16px 20px;
+  padding: 19px clamp(16px, 3vw, 34px);
   border-bottom: 1px solid var(--border);
+  background: var(--panel-base);
 }
 
 .identity {
@@ -114,13 +115,14 @@
 
 .identity > svg {
   flex: 0 0 auto;
-  color: var(--fg-muted);
+  color: var(--primary);
 }
 
 .identity h1 {
   margin: 0;
-  font-size: 20px;
-  font-weight: 650;
+  font-size: 23px;
+  letter-spacing: -.025em;
+  font-weight: 680;
 }
 
 .path,
@@ -168,9 +170,9 @@
 
 .sections {
   grid-column: 1;
-  padding: 16px 9px;
+  padding: 19px 11px;
   border-right: 1px solid var(--border);
-  background: var(--bg-elevated);
+  background: var(--opus-pane);
 }
 
 .sections h2,
@@ -1566,4 +1568,77 @@
 
 .skillsPanel [role='status']:empty {
   display: none;
+}
+
+/* Second Brain: side list and reader, like the conversations. */
+.library.notesWorkspace {
+  grid-template-columns: clamp(252px, 24vw, 300px) minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+}
+.notesWorkspace > :not(.detail) { grid-column: 1; background: var(--opus-pane); border-inline-end: 1px solid var(--border); }
+.notesWorkspace .header { grid-row: 1; flex-wrap: nowrap; gap: 8px; min-height: 52px; padding: 9px 12px 5px 18px; border-bottom: 0; }
+.notesWorkspace .identity { flex: 1 1 0; }
+.notesWorkspace .identity h1 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+.notesWorkspace .identity :is(svg, .path) { display: none; }
+.notesWorkspace .actions { flex-wrap: nowrap; gap: 4px; }
+.notesWorkspace .actions button { width: 34px; height: 34px; min-height: 34px; padding: 0; justify-content: center; border-color: transparent; border-radius: 50%; background: transparent; }
+.notesWorkspace .actions .button:hover { background: var(--opus-selection); }
+.notesWorkspace .actions .primary { background: var(--foreground); color: var(--environment); }
+.notesWorkspace .alert { grid-row: 2; padding: 6px 18px; border-bottom: 0; color: var(--muted-foreground); }
+.notesWorkspace .sections { display: flex; flex-flow: row wrap; grid-row: 3; gap: 2px; padding: 4px 12px; border-bottom: 0; overflow: visible; }
+.notesWorkspace .sections h2, .notesWorkspace .listHead h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.notesWorkspace .sections button { flex: 0 0 auto; width: auto; max-width: 100%; min-height: 28px; margin: 0; padding: 3px 10px; gap: 5px; border: 0; border-radius: 8px; font-weight: 600; }
+.notesWorkspace .sections button svg { display: none; }
+.notesWorkspace .sections button:hover { background: color-mix(in srgb, var(--opus-selection) 60%, transparent); }
+.notesWorkspace .sections button[aria-pressed='true'] { background: var(--opus-selection); color: var(--foreground); }
+.notesWorkspace .entries { grid-row: 4; }
+.notesWorkspace .listHead { padding: 8px 12px; }
+.notesWorkspace .search input { min-height: 34px; padding-inline: 11px; border-color: var(--border); border-radius: 10px; background: var(--panel-base); }
+.notesWorkspace .search .iconButton { width: 34px; border-color: transparent; background: transparent; }
+.notesWorkspace .list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 0 12px 10px; }
+.notesWorkspace .list button { padding: 9px 11px; border: 0; border-radius: 12px; }
+.notesWorkspace .list button > svg { display: none; }
+.notesWorkspace .list strong { font-size: 14px; }
+.notesWorkspace .list button:hover { background: color-mix(in srgb, var(--opus-selection) 60%, transparent); }
+.notesWorkspace .list button[aria-current] { background: var(--opus-selection); }
+.notesWorkspace .detail { grid-column: 2; grid-row: 1 / -1; padding: 32px clamp(20px, 5vw, 64px) 48px; }
+.notesWorkspace .detail > * { width: min(100%, 760px); margin-inline: auto; }
+.notesWorkspace .detail .back { width: auto; }
+.notesWorkspace .detail h2 { font-size: 26px; font-weight: 600; letter-spacing: -.025em; }
+.notesWorkspace .placeholder { min-height: 70%; gap: 8px; color: var(--muted-foreground); }
+
+/* Automations */
+.automationWorkspace .header { width: min(100%, 860px); margin-inline: auto; padding: 30px 24px 14px; border-bottom: 0; background: transparent; }
+.automationWorkspace .identity > svg { display: none; }
+.automationWorkspace .identity h1 { font-size: 24px; font-weight: 600; letter-spacing: -.02em; }
+.automationWorkspace .identity .muted { margin: 5px 0 0; }
+.automationWorkspace .remindersPane { max-width: 860px; padding: 0 24px 40px; }
+.automationWorkspace .automationService { margin-bottom: 14px; padding: 14px 18px; border-color: var(--border); border-radius: 14px; background: var(--opus-pane); }
+.automationWorkspace .iconButton { width: 34px; min-height: 34px; border-color: var(--border); border-radius: 10px; }
+.automationWorkspace .automationForm { border-color: var(--border); border-radius: 14px; }
+:is(.notesWorkspace, .automationWorkspace, .accountsPage, .integrationPage) :is(.button, .primary) { min-height: 34px; padding-inline: 12px; border-color: var(--border); border-radius: 10px; }
+:is(.notesWorkspace, .automationWorkspace) .primary { border-color: transparent; }
+
+/* Inside the settings, these pages follow the column of the other sections. */
+.accountsPage, .integrationPage { overflow: visible; }
+:is(.accountsPage, .integrationPage) .header { padding: 0 0 18px; background: transparent; }
+:is(.accountsPage, .integrationPage) .identity > svg { display: none; }
+:is(.accountsPage, .integrationPage) .identity h1 { font-size: 24px; font-weight: 600; letter-spacing: -.02em; }
+.accountPanels { padding: 20px 0; }
+.accountPanels { gap: 40px; max-width: none; }
+.accountPanels > article { padding: 0; border: 0; background: transparent; }
+.integrationContent { max-width: none; padding: 22px 0; }
+
+@media (max-width: 700px) {
+  .library.notesWorkspace { grid-template-columns: minmax(0, 1fr); }
+  .notesWorkspace > :not(.detail) { border-inline-end: 0; }
+  .notesWorkspace .detail { display: none; }
+  .notesWorkspace .actions button { width: 42px; height: 42px; }
+  .notesWorkspace .sections { flex-wrap: nowrap; overflow-x: auto; }
+  .notesWorkspace .sections button { min-height: 40px; }
+  .library.notesWorkspace[data-detail='true'] > :not(.detail) { display: none; }
+  .library.notesWorkspace[data-detail='true'] .detail { display: block; grid-column: 1; grid-row: 1 / -1; padding: 14px 18px 32px; }
+  .notesWorkspace .back { display: inline-flex; min-height: 42px; padding-inline: 0; border-color: transparent; background: transparent; }
+  .automationWorkspace .header { padding: 20px 16px 12px; }
+  .automationWorkspace .remindersPane { padding: 0 16px 28px; }
 }

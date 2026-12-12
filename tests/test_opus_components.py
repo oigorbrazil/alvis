@@ -57,9 +57,27 @@ class ComponentTest(unittest.TestCase):
 
     def test_missing_component_keeps_the_editor_available(self):
         from editor_server import EditorState
+        # Other tests in the same process may have loaded Memory Opus already.
+        loaded = mock.patch.dict(sys.modules)
+        loaded.start()
+        self.addCleanup(loaded.stop)
+        for module in ("knowledge_library", *components.MEMORY_MODULES):
+            sys.modules.pop(module, None)
         editor = EditorState(self.root / "policy.json", "test")
         result = editor.library_action({"kind": "notes", "action": "list"})
         self.assertFalse(result["ok"])
         self.assertIn("Memory Opus", result["error"])
         self.assertTrue(editor.automations()["ok"])
         self.assertFalse(editor.component_action({"name": ["invalid"], "action": "update"})["ok"])
+
+    def test_notes_component_can_be_installed_without_chat_history(self):
+        root = components.skill_locations("memory-opus")["codex"]
+        scripts = root / "scripts"
+        scripts.mkdir(parents=True)
+        (root / "SKILL.md").write_text("---\nname: memory-opus\n---\n", encoding="utf-8")
+        (scripts / "brain.py").touch()
+
+        self.assertTrue(components.valid_skill(root, "memory-opus"))
+        self.assertEqual(components.memory_scripts(("brain",)), scripts.resolve())
+        with self.assertRaises(components.ComponentError):
+            components.memory_scripts()

@@ -1,0 +1,46 @@
+.opus-settings-page { display: grid; grid-template-columns: 260px minmax(0, 1fr); flex: 1; min-height: 0; min-width: 0; width: 100%; color: var(--foreground); }
+.opus-settings-page button { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-base); color: var(--foreground); font: inherit; cursor: pointer; }
+.opus-settings-page button:hover { background: var(--muted); }
+.opus-settings-page button:disabled { opacity: .55; cursor: default; }
+.opus-settings-page :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.opus-settings-sidebar { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 9px 12px 12px; overflow: auto; background: var(--opus-pane); border-inline-end: 1px solid var(--border); }
+.opus-settings-heading { display: flex; align-items: center; gap: 6px; min-height: 38px; }
+.opus-settings-heading h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+.opus-settings-page .opus-settings-heading button { width: 34px; padding: 0; justify-content: center; border-color: transparent; background: transparent; }
+.opus-settings-page .opus-settings-heading button:hover { background: var(--muted); }
+.opus-settings-search { display: flex; flex: none; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-base); color: var(--muted-foreground); }
+.opus-settings-search:focus-within { outline: 2px solid var(--primary); outline-offset: 1px; }
+.opus-settings-search input { width: 100%; min-width: 0; min-height: 34px; padding: 0; border: 0; background: transparent; color: var(--foreground); }
+.opus-settings-search input:focus-visible { outline: none !important; }
+.opus-settings-sidebar nav { display: grid; gap: 2px; }
+.opus-settings-page .opus-settings-sidebar nav button { gap: 10px; padding: 7px 10px; border-color: transparent; background: transparent; color: var(--muted-foreground); font-size: 14px; font-weight: 500; text-align: left; }
+.opus-settings-page .opus-settings-sidebar nav button:hover { background: color-mix(in srgb, var(--opus-selection) 60%, transparent); }
+.opus-settings-page .opus-settings-sidebar nav button[aria-current] { background: var(--opus-selection); color: var(--foreground); font-weight: 600; }
+.opus-settings-content { min-width: 0; padding: 30px clamp(20px, 4vw, 56px) 48px; overflow: auto; }
+.opus-settings-content > * { width: min(100%, 780px); margin-inline: auto !important; }
+.opus-settings-content > header h2 { margin: 0 0 18px; font-size: 24px; font-weight: 600; letter-spacing: -.02em; }
+.opus-settings-content > section, .opus-settings-content > fieldset { min-width: 0; margin-block: 0; padding: 22px 0; border: 0; border-top: 1px solid var(--border); background: transparent; }
+.opus-settings-content > :is(section, div):has(> header) { padding: 0; border: 0; overflow: visible; }
+.opus-settings-content p { max-width: 70ch; color: var(--muted-foreground); line-height: 1.55; }
+.opus-settings-content legend { float: left; width: 100%; padding: 0; font-size: 16px; font-weight: 600; }
+.opus-settings-content legend + * { clear: both; }
+.opus-settings-content h3 { margin: 0 0 8px; font-size: 16px; }
+.opus-settings-choice { display: flex; align-items: flex-start; gap: 12px; margin-block: 0 18px; cursor: pointer; }
+.opus-settings-choice input { flex: none; width: 18px; height: 18px; margin-top: 2px; accent-color: var(--primary); }
+.opus-settings-choice strong, .opus-settings-choice small { display: block; }.opus-settings-choice small { margin-top: 4px; color: var(--muted-foreground); line-height: 1.5; }
+.opus-settings-error { color: var(--destructive) !important; }
+.opus-route[hidden] { display: none!important; }
+.opus-agent-settings { padding: 20px; }
+.opus-agent-settings header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }.opus-agent-settings h2 { font-size: 21px; margin: 0; }
+.opus-agent-settings nav { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 16px; }.agent-workspace .opus-agent-settings nav button { border-color: transparent; border-radius: 8px; color: var(--muted-foreground); font-weight: 600; }
+.agent-workspace .opus-agent-settings nav button[aria-current] { color: var(--foreground); }
+.opus-agent-settings nav button[aria-current] { background: var(--opus-selection); }
+.opus-agent-settings .agent-form { padding: 0; border: 0; background: transparent; }.opus-agent-settings pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 430px; overflow: auto; }
+@media(max-width: 700px) {
+  .opus-settings-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .opus-settings-sidebar { gap: 8px; border-inline-end: 0; border-bottom: 1px solid var(--border); }
+  .opus-settings-sidebar nav { display: flex; overflow-x: auto; }
+  .opus-settings-page .opus-settings-sidebar nav button { flex: none; min-height: 40px; }
+  .opus-settings-content { padding: 20px 16px 32px; }
+}
+.opus-settings-sidebar nav { scrollbar-width: none; }

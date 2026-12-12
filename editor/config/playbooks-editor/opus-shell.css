@@ -1,0 +1,69 @@
+.editor-content.opus-shell {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  background: var(--environment);
+}
+
+.opus-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 0;
+  padding: 9px 0 12px;
+  background: var(--opus-backdrop);
+  border-inline-end: 1px solid var(--border);
+}
+.opus-rail-areas { display: grid; gap: 6px; }
+.opus-rail button {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.opus-rail button:hover { background: color-mix(in srgb, var(--opus-selection) 60%, transparent); color: var(--foreground); }
+.opus-rail button[aria-current='page'] { background: var(--opus-selection); color: var(--foreground); }
+.opus-rail button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.opus-rail button > span { display: none; }
+.opus-rail .opus-mark { margin-bottom: 6px; color: var(--foreground); }
+.opus-mark svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+.opus-quota-rings { display: grid; gap: 4px; margin-top: auto; padding-bottom: 4px; }
+.opus-quota-rings button { --ring: var(--status-success); color: var(--foreground); }
+.opus-quota-rings button[data-level='warn'] { --ring: var(--status-warning); }
+.opus-quota-rings button[data-level='low'] { --ring: var(--destructive); }
+.opus-quota-rings button > * { grid-area: 1 / 1; }
+.opus-quota-rings svg:first-child { width: 32px; height: 32px; fill: none; stroke: var(--border); stroke-width: 2.5; transform: rotate(-90deg); }
+.opus-quota-rings .opus-quota-value { stroke: var(--ring); stroke-linecap: round; }
+
+.opus-surface, .opus-route {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.opus-route[hidden] { display: none; }
+
+@media (max-width: 700px) {
+  .editor-content.opus-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .opus-rail {
+    grid-row: 2;
+    flex-direction: row;
+    justify-content: space-around;
+    gap: 0;
+    padding: 5px 10px max(5px, env(safe-area-inset-bottom));
+    border-inline-end: 0;
+    border-top: 1px solid var(--border);
+  }
+  .opus-rail-areas { display: contents; }
+  .opus-rail .opus-mark, .opus-quota-rings { display: none; }
+  .opus-rail button { width: 56px; height: 44px; }
+  .opus-surface { grid-row: 1; }
+}

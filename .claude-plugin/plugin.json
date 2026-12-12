@@ -1,7 +1,7 @@
 {
   "name": "coding",
-  "version": "37.0.0",
-  "description": "Coding Opus: second brain, memória de chats e modo Econômico com revisão sob demanda.",
+  "version": "62.0.0",
+  "description": "Opus Agent: second brain, memória de chats e modo Econômico com revisão sob demanda.",
   "license": "MIT",
   "keywords": [
     "agents",

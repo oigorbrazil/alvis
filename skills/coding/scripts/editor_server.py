@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve the local Coding Opus app with a per-launch token."""
+"""Serve the local Opus Agent app with a per-launch token."""
 
 from __future__ import annotations
 
@@ -58,16 +58,32 @@ class EditorState:
         self.picker_lock = threading.Lock()
         self.integration_lock = threading.Lock()
         self.usage_refresh = UsageRefresh(policy_path)
+        self.agent_usage_refresh = UsageRefresh(policy_path)
         self.account_manager = AccountManager(policy_path)
         self.library = None
         self.library_lock = threading.Lock()
         self.components_lock = threading.Lock()
+        self.agent_lock = threading.Lock()
+        self.workspace = None
+        self.device = None
+
+    def agent_action(self, path: str, body: Dict[str, Any]) -> Dict[str, Any]:
+        from agent_device import AgentDevice
+        from agent_workspace import AgentWorkspace
+
+        with self.agent_lock:
+            if self.workspace is None:
+                self.workspace = AgentWorkspace(self.policy_path)
+                self.device = AgentDevice(self.policy_path, self.workspace)
+                self.device.start()
+            if path == "/api/agent-device":
+                return self.device.action(body)
+        return self.workspace.action(body)
 
     def library_action(self, body: Dict[str, Any]) -> Dict[str, Any]:
         try:
             with self.library_lock:
                 if self.library is None:
-                    opus_components.memory_scripts()
                     from knowledge_library import KnowledgeLibrary
                     self.library = KnowledgeLibrary(self.policy_path)
             return self.library.action(body)
@@ -178,6 +194,13 @@ class EditorState:
         except (OSError, orchestrate.PlanError) as error:
             return {"ok": False, "error": str(error)}
 
+    def agent_usage(self) -> Dict[str, Any]:
+        from agent_usage import snapshot
+        try:
+            return {"ok": True, **snapshot(self.agent_usage_refresh.refresh(["codex", "claude"], cli_accounts=True))}
+        except (OSError, orchestrate.PlanError) as error:
+            return {"ok": False, "error": str(error)}
+
     def order_accounts(self, provider: Any, names: Any) -> Dict[str, Any]:
         if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
             return {"ok": False, "error": "names must be a list of account names"}
@@ -228,6 +251,9 @@ def make_handler(state: EditorState, port: int):
             try:
                 if path == "/api/models":
                     self._json(200, state.models())
+                elif path == "/api/app-preferences":
+                    from app_preferences import preferences
+                    self._json(200, preferences())
                 elif path == "/api/clis":
                     self._json(200, state.clis())
                 elif path == "/api/automations":
@@ -238,6 +264,8 @@ def make_handler(state: EditorState, port: int):
                     self._json(200, state.accounts())
                 elif path == "/api/usage":
                     self._json(200, state.usage())
+                elif path == "/api/agent-usage":
+                    self._json(200, state.agent_usage())
                 elif path == "/api/integrations/context7":
                     self._json(200, context7_integration.status())
                 elif path == "/api/integrations/rtk":
@@ -258,7 +286,7 @@ def make_handler(state: EditorState, port: int):
             path = self.path.split("?", 1)[0]
             if path not in ("/api/accounts/order", "/api/accounts/manage", "/api/library",
                             "/api/automations", "/api/updates", "/api/pick-folder", "/api/integrations/context7", "/api/integrations/rtk",
-                            "/api/components"):
+                            "/api/components", "/api/agent-workspace", "/api/agent-device", "/api/app-preferences"):
                 self._json(404, {"error": "not found"})
                 return
             try:
@@ -274,6 +302,25 @@ def make_handler(state: EditorState, port: int):
             except ValueError:
                 body = None
             body = body if isinstance(body, dict) else {}
+            if path == "/api/app-preferences":
+                if self.headers.get_content_type() != "application/json":
+                    self._json(415, {"ok": False, "error": "application/json required"})
+                    return
+                from app_preferences import preferences
+                try:
+                    self._json(200, preferences(body))
+                except (OSError, ValueError) as error:
+                    self._json(400, {"ok": False, "error": str(error)})
+                return
+            if path in ("/api/agent-workspace", "/api/agent-device"):
+                if self.headers.get_content_type() != "application/json":
+                    self._json(415, {"ok": False, "error": "application/json required"})
+                    return
+                try:
+                    self._json(200, state.agent_action(path, body))
+                except (OSError, ValueError, sqlite3.Error):
+                    self._json(503, {"ok": False, "error": "O Opus Agent não conseguiu abrir os dados locais."})
+                return
             if path == "/api/automations":
                 if self.headers.get_content_type() != "application/json":
                     self._json(415, {"ok": False, "error": "application/json required"})
@@ -338,7 +385,14 @@ def serve(policy_path: Path, port: int, token: str) -> None:
             now = time.monotonic()
             idle = now - state.last_ping if state.last_ping else now - state.started
             limit = IDLE_AFTER_PING if state.last_ping else IDLE_BEFORE_FIRST_PING
-            if idle > limit and not state.generator.lock.locked() and not any(
+            active_chat = False
+            if state.workspace is not None:
+                try:
+                    state.workspace.sync_conversations()
+                    active_chat = state.workspace.has_pending()
+                except (OSError, ValueError, sqlite3.Error) as error:
+                    print(str(error), file=sys.stderr, flush=True)
+            if idle > limit and not active_chat and not any(
                     job['state'] == 'pending' for job in state.account_manager.jobs.values()):
                 server.shutdown()
                 return
@@ -361,7 +415,7 @@ def serve(policy_path: Path, port: int, token: str) -> None:
 
 SANDBOX_BLOCKED = (
     "O sandbox de quem rodou o comando bloqueou o servidor local do editor (127.0.0.1). "
-    "Abra o app Coding Opus fora do chat (Launchpad, Spotlight, menu Iniciar ou de aplicativos), "
+    "Abra o app Opus Agent fora do chat (Launchpad, Spotlight, menu Iniciar ou de aplicativos), "
     "ou rode o comando fora do sandbox."
 )
 CODEX_SANDBOX_HINT = (
@@ -467,7 +521,7 @@ def launch(policy_path: Path, open_browser: bool) -> Dict[str, Any]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Serve the Coding Opus app on 127.0.0.1")
+    parser = argparse.ArgumentParser(description="Serve the Opus Agent app on 127.0.0.1")
     parser.add_argument("--policy", type=Path)
     parser.add_argument("--launch", action="store_true", help="start a detached server and print its URL")
     parser.add_argument("--no-open", action="store_true", help="with --launch, do not open a browser")

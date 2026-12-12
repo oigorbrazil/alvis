@@ -90,6 +90,23 @@ class EditorServerTest(unittest.TestCase):
         self.assertEqual(self.request(base, "/api/library", token="wrong")[0], 401)
         self.assertEqual(self.request(base, "/api/library", token=token, host="evil.example:80")[0], 403)
         self.assertEqual(self.request(base, "/api/ping", token=token)[0], 200)
+        self.assertEqual(self.request(base, "/api/agent-usage")[0], 401)
+        self.assertEqual(self.request(base, "/api/agent-usage", token=token, host="evil.example:80")[0], 403)
+
+    def test_app_preferences_are_authenticated_and_reject_invalid_updates(self):
+        self.env['LOCALAPPDATA'] = str(self.root / 'local-app-data')
+        self.env['XDG_CONFIG_HOME'] = str(self.root / 'config-home')
+        base, token, _ = self.start()
+        self.assertEqual(self.request(base, '/api/app-preferences')[0], 401)
+        status, _ = self.request(base, '/api/app-preferences', token=token,
+                                 body={'theme': 'dark', 'notifications': False})
+        self.assertEqual(status, 200)
+        status, data = self.request(base, '/api/app-preferences', token=token)
+        self.assertEqual(json.loads(data)['theme'], 'dark')
+        self.assertFalse(json.loads(data)['notifications'])
+        self.assertEqual(self.request(base, '/api/app-preferences', token=token,
+                                     body={'theme': 'light', 'notifications': 'invalid'})[0], 400)
+        self.assertEqual(json.loads(self.request(base, '/api/app-preferences', token=token)[1])['theme'], 'dark')
 
     def test_starts_when_the_token_begins_with_a_hyphen(self):
         # token_urlsafe starts with "-" about once in 64 launches; argparse must not read it as an option.
@@ -260,7 +277,7 @@ class SandboxBlockedTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as raised:
                 self.server.launch(self.policy, open_browser=False)
         message = str(raised.exception.code)
-        self.assertIn("Abra o app Coding Opus", message)
+        self.assertIn("Abra o app Opus Agent", message)
         self.assertNotIn("network_access", message)
 
     def test_other_failures_keep_their_own_error(self):

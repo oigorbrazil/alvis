@@ -1,7 +1,8 @@
-"""Install and open the optional Coding Opus application.
+"""Install and open the optional Opus Agent application.
 
-Windows gets a small WebView2 app (assets/windows-editor.zip). macOS and Linux get a launcher, a
-`Coding Opus.app` in ~/Applications or a `coding-opus.desktop` entry, that starts the editor server
+Windows prefers the self-contained WPF app (assets/native-editor.zip), with the legacy
+WebView2 package retained as a fallback. macOS and Linux get a launcher, a
+`Opus Agent.app` in ~/Applications or a `coding-opus.desktop` entry, that starts the editor server
 and shows the page as an app window of Chrome, Edge, Chromium or Brave (`--app`); without one of
 those browsers the page opens in the default browser.
 """
@@ -23,10 +24,12 @@ import zipfile
 
 
 SCRIPT = Path(__file__).resolve()
-ASSET = SCRIPT.parent.parent / "assets" / "windows-editor.zip"
+NATIVE_ASSET = SCRIPT.parent.parent / "assets" / "native-editor.zip"
+ASSET = NATIVE_ASSET if NATIVE_ASSET.is_file() else SCRIPT.parent.parent / "assets" / "windows-editor.zip"
 ICON = SCRIPT.parent.parent / "assets" / "coding-opus-app.png"
-NAME = "Coding Opus.exe"
-APP_NAME = "Coding Opus"
+NAME = "Opus Agent.exe"
+LEGACY_EXE = "Coding Opus.exe"
+APP_NAME = "Opus Agent"
 MAC_BROWSERS = (
     "Google Chrome.app/Contents/MacOS/Google Chrome",
     "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
@@ -122,7 +125,7 @@ def unix_launcher_files(kind, policy):
     icon = data / "icons" / "hicolor" / "128x128" / "apps" / "coding-opus.png"
     entry = "\n".join([
         "[Desktop Entry]", "Type=Application", f"Name={APP_NAME}",
-        "Comment=Coding Opus second brain, memory and automations", f"Exec={desktop_exec(command)}",
+        "Comment=Opus Agent projects, conversations and automations", f"Exec={desktop_exec(command)}",
         f"Icon={icon}", "Terminal=false", "Categories=Development;", "",
     ])
     files = {data / "applications" / "coding-opus.desktop": (entry.encode("utf-8"), 0o644)}
@@ -209,9 +212,10 @@ def atomic_write(path, content):
 
 def unpack(package, target):
     with zipfile.ZipFile(io.BytesIO(package)) as archive:
-        if set(archive.namelist()) != FILES or len(archive.namelist()) != len(FILES):
+        contents = set(archive.namelist())
+        if contents not in (FILES, {NAME, "LICENSE.txt"}) or len(archive.namelist()) != len(contents):
             raise DesktopError("O pacote do editor do Windows está incompleto.")
-        for file in FILES:
+        for file in contents:
             path = target / file
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(archive.read(file))
@@ -249,12 +253,14 @@ def registration():
 
 READ_SHORTCUT = r"""
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
 $desktop = $env:CODING_OPUS_DESKTOP
 if (-not $desktop) { $desktop = [Environment]::GetFolderPath('Desktop') }
-$path = Join-Path $desktop 'Coding Opus.lnk'
-if (Test-Path -LiteralPath $path) {
-    $path
-    (New-Object -ComObject WScript.Shell).CreateShortcut($path).TargetPath
+foreach ($name in 'Opus Agent.lnk', 'Coding Opus.lnk') {
+    $path = Join-Path $desktop $name
+    if (Test-Path -LiteralPath $path) {
+        $path + "`t" + (New-Object -ComObject WScript.Shell).CreateShortcut($path).TargetPath
+    }
 }
 """
 
@@ -284,27 +290,34 @@ def same_path(first, second):
         return os.path.normcase(os.path.abspath(first)) == os.path.normcase(os.path.abspath(second))
 
 
+def refresh_shortcut(link, target, binary, root):
+    target_path = Path(target)
+    if not target or target_path.name.lower() not in (NAME.lower(), LEGACY_EXE.lower()) or not same_path(target_path.parent.parent, root):
+        return "foreign"
+    if same_path(target_path, binary):
+        return "current"
+    try:
+        powershell(WRITE_SHORTCUT, CODING_OPUS_LINK=link, CODING_OPUS_BINARY=str(binary))
+        return "updated"
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return "failed"
+
+
 def refresh_desktop_shortcut(binary, root, desktop=None):
-    """Point an existing desktop "Coding Opus" shortcut at the new release, like the Start menu one.
+    """Point an existing desktop "Opus Agent" or "Coding Opus" (the former name) shortcut at the new
+    release, like the Start menu one.
 
     The installer never creates a desktop shortcut. One the user made for an earlier release would
     otherwise keep opening that release (or nothing, once old releases are cleaned up). A shortcut
     with that name that points anywhere else is left alone. Best effort: a failure never stops the
-    installation. Returns "absent", "foreign", "current", "updated" or "failed".
+    installation. Returns "absent", "foreign", "current", "updated" or "failed"; with both names
+    present, the result that matters most.
     """
     extra = {"CODING_OPUS_DESKTOP": str(desktop)} if desktop is not None else {}
     try:
-        found = [line.strip() for line in powershell(READ_SHORTCUT, **extra) if line.strip()]
-        if not found:
-            return "absent"
-        link, target = found[0], (found[1] if len(found) > 1 else "")
-        target_path = Path(target)
-        if not target or target_path.name.lower() != NAME.lower() or not same_path(target_path.parent.parent, root):
-            return "foreign"
-        if same_path(target_path, binary):
-            return "current"
-        powershell(WRITE_SHORTCUT, CODING_OPUS_LINK=link, CODING_OPUS_BINARY=str(binary))
-        return "updated"
+        found = [line.split("\t", 1) for line in powershell(READ_SHORTCUT, **extra) if "\t" in line]
+        results = {refresh_shortcut(link, target.strip(), binary, root) for link, target in found}
+        return next((state for state in ("failed", "updated", "current", "foreign") if state in results), "absent")
     except (OSError, subprocess.SubprocessError, ValueError):
         return "failed"
 
@@ -324,7 +337,7 @@ def install(policy, *, open_on_first_install=False):
     try:
         command(binary, "--check-runtime")
     except DesktopError as error:
-        raise DesktopError("O aplicativo precisa do Microsoft WebView2 Runtime. " + str(error)) from error
+        raise DesktopError("O aplicativo não conseguiu iniciar. " + str(error)) from error
     config = {"python": sys.executable, "script": str(SCRIPT.with_name("editor_server.py")), "policy": str(policy)}
     atomic_write(target / "launcher.json", json.dumps(config, ensure_ascii=False).encode("utf-8"))
     command(binary, "--register")

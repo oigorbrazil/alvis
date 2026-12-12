@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "coding",
-      "version": "37.0.0",
+      "version": "62.0.0",
       "description": "Global second brain, shared chat memory, and economical single-agent work.",
       "source": {
         "source": "local",

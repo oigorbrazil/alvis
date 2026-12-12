@@ -49,8 +49,10 @@ class FolderPickerTest(unittest.TestCase):
             self.assertEqual(names[:2], ["zenity", "kdialog"])
             self.assertEqual(names[2], sys.executable)  # Tk last
         with mock.patch.object(folder_picker.sys, "platform", "win32"):
-            command = folder_picker.commands(str(self.folder))[0]
-            self.assertEqual((command[0], command[-1]), (sys.executable, str(self.folder)))
+            powershell, fallback = folder_picker.commands(str(self.folder))
+            self.assertEqual(Path(powershell[0]).name, "powershell.exe")
+            self.assertIn("-EncodedCommand", powershell)
+            self.assertEqual((fallback[0], fallback[-1]), (sys.executable, str(self.folder)))
 
     def test_falls_back_to_the_next_dialog_when_one_is_missing(self):
         calls = []

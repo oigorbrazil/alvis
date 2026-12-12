@@ -3214,6 +3214,23 @@ def build_invocation(
         for feature in NESTED_AGENT_FEATURES:
             if "--disable" in help_text and re.search(rf"^{feature}\s", features, re.MULTILINE):
                 args += ["--disable", feature]
+        if os.environ.get("OPUS_AGENT_MANAGED_CONVERSATION") == "1" and "app-server" in help_text and not is_batch_file(args[0]):
+            server = [*args, "app-server"]
+            if not worker["mcp"]:
+                server += ["--config", "mcp_servers={}"]
+            if os.environ.get('OPUS_AGENT_RUNTIME'):
+                tool_args = [str(Path(__file__).with_name('agent_tools.py')), os.environ['OPUS_AGENT_RUNTIME']]
+                server += ['--config', 'mcp_servers.opus.command=' + json.dumps(sys.executable),
+                           '--config', 'mcp_servers.opus.args=' + json.dumps(tool_args),
+                           '--config', 'mcp_servers.opus.tool_timeout_sec=1200']
+            adapter = [sys.executable, str(Path(__file__).with_name("agent_codex.py")),
+                       "--cwd", str(cwd), "--output", str(result_path), "--mode", mode]
+            if os.environ.get('OPUS_AGENT_RUNTIME'):
+                adapter += ['--runtime', os.environ['OPUS_AGENT_RUNTIME']]
+            for option, value in (("--model", model), ("--effort", effort), ("--resume", resume)):
+                if value:
+                    adapter += [option, value]
+            return [*adapter, "--", *server], True, "jsonl", result_path
         sandbox = "read-only" if mode == "read-only" else "workspace-write"
         args += ["exec", "--sandbox", sandbox]
         if resume:
@@ -3255,14 +3272,24 @@ def build_invocation(
             args += ["--permission-prompts", "none"]
         if "--disable-slash-commands" in help_text:
             args.append("--disable-slash-commands")
+        if os.environ.get("OPUS_AGENT_MANAGED_CONVERSATION") == "1" and "--include-partial-messages" in help_text:
+            args.append("--include-partial-messages")
         if "--disallowedTools" in help_text:
-            args += ["--disallowedTools", CLAUDE_AGENT_TOOLS]
+            args += ["--disallowedTools", CLAUDE_AGENT_TOOLS + (',AskUserQuestion' if os.environ.get('OPUS_AGENT_RUNTIME') else '')]
         allow_commands = worker.get("allowCommands") or []
-        if allow_commands and mode == "write":
+        opus_tools = []
+        if os.environ.get('OPUS_AGENT_RUNTIME') and '--mcp-config' in help_text:
+            runtime_path = Path(os.environ['OPUS_AGENT_RUNTIME'])
+            config_path = runtime_path.with_name('opus-mcp.json')
+            atomic_write_json(config_path, {'mcpServers': {'opus': {
+                'command': sys.executable, 'args': [str(Path(__file__).with_name('agent_tools.py')), str(runtime_path)]}}})
+            args += ['--mcp-config', str(config_path)]
+            opus_tools = ['mcp__opus__opus_tool_search', 'mcp__opus__opus_tool_call', 'mcp__opus__opus_ask_user']
+        if (allow_commands and mode == "write") or opus_tools:
             if "--allowedTools" not in help_text:
                 raise PlanError("this Claude CLI has no --allowedTools, so allowCommands cannot be honored; "
                                 "update the CLI or drop allowCommands")
-            args += ["--allowedTools", *claude_command_rules(allow_commands)]
+            args += ["--allowedTools", *(claude_command_rules(allow_commands) if mode == 'write' else []), *opus_tools]
         if not worker["mcp"] and "--strict-mcp-config" in help_text:
             args.append("--strict-mcp-config")
         if cost_cap is not None and "--max-budget-usd" in help_text:
@@ -6139,12 +6166,21 @@ def run_batch(
     make_current: bool = True,
     terminals: Optional[bool] = None,
     reopen: Sequence[str] = (),
+    expected_provider: Optional[str] = None,
 ) -> int:
     if os.environ.get(WORKER_ENV_FLAG):
         raise PlanError("this process is an orchestration worker, and workers cannot start orchestrations")
     orchestration = requested_run_dir.parent if requested_run_dir and (requested_run_dir.parent / ORCHESTRATION_FILE).is_file() else None
-    plan = validate_plan(read_json(plan_path), plan_path.resolve(), load_policy(policy_path),
+    requested_plan = read_json(plan_path)
+    plan = validate_plan(requested_plan, plan_path.resolve(), load_policy(policy_path),
                          strategy_override, policy_path, orchestration)
+    if expected_provider and any(worker["provider"] != expected_provider for worker in plan["workers"]):
+        raise PlanError(f"A política local redirecionou {expected_provider}. Escolha um agente disponível.")
+    if expected_provider:
+        for worker, requested in zip(plan["workers"], requested_plan["workers"]):
+            # An unset model in the app means the provider's own configured default.
+            worker.update(model=requested.get("model"), effort=requested.get("effort"),
+                          modelNote="Provider configuration" if not requested.get("model") else "Selected in Opus Agent")
     refusal = breaker_refusal(requested_run_dir, plan["workers"], reopen)
     if refusal:
         raise PlanError(refusal)

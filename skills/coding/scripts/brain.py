@@ -16,7 +16,7 @@ if __name__ == "__main__":
             # Import through the desktop compatibility module before Memory Opus is activated.
             from coding_setup import main
             raise SystemExit(main(args[1:]))
-        activate_memory()
+        activate_memory(("brain",))
         from brain import BrainError, main
         if args[:1] == ["record"]:
             from argparse import ArgumentParser

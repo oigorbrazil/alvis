@@ -1,6 +1,6 @@
 {
   "name": "coding",
-  "description": "Coding Opus: memória e modo Econômico.",
+  "description": "Opus Agent: memória e modo Econômico.",
   "owner": {
     "name": "coding-opus contributors"
   },
@@ -8,7 +8,7 @@
     {
       "name": "coding",
       "source": "./",
-      "description": "Coding Opus: memória e modo Econômico."
+      "description": "Opus Agent: memória e modo Econômico."
     }
   ]
 }

@@ -11,7 +11,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 internal static class CodingOpus
 {
-    private const string Product = "Coding Opus";
+    private const string Product = "Opus Agent";
     private static readonly string AppFolder = AppDomain.CurrentDomain.BaseDirectory;
     private static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
 
@@ -63,12 +63,12 @@ internal static class CodingOpus
             if (string.IsNullOrEmpty(previous) || !string.Equals(Path.GetFileName(target), Product + ".exe",
                     StringComparison.OrdinalIgnoreCase) || !string.Equals(Directory.GetParent(previous).FullName,
                     releases, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Já existe um atalho Coding Opus apontando para outro aplicativo.");
+                throw new InvalidOperationException("Já existe um atalho Opus Agent apontando para outro aplicativo.");
         }
         link.TargetPath = Application.ExecutablePath;
         link.Arguments = "";
         link.WorkingDirectory = AppFolder;
-        link.Description = "Coding Opus";
+        link.Description = Product;
         link.IconLocation = Application.ExecutablePath + ",0";
         link.Save();
     }

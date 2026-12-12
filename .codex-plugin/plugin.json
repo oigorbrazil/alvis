@@ -1,7 +1,7 @@
 {
   "name": "coding",
-  "version": "37.0.0",
-  "description": "Coding Opus: shared chat memory, a global second brain, and economical single-agent work with on-demand native review.",
+  "version": "62.0.0",
+  "description": "Opus Agent: shared chat memory, a global second brain, and economical single-agent work with on-demand native review.",
   "author": {
     "name": "oigorbrazil",
     "url": "https://github.com/oigorbrazil"
@@ -11,9 +11,9 @@
   "license": "MIT",
   "skills": "./skills/",
   "interface": {
-    "displayName": "Coding Opus",
+    "displayName": "Opus Agent",
     "shortDescription": "Shared memory and economical coding.",
-    "longDescription": "Coding Opus: shared chat memory, a global second brain, and economical single-agent work with on-demand native review.",
+    "longDescription": "Opus Agent: shared chat memory, a global second brain, and economical single-agent work with on-demand native review.",
     "developerName": "oigorbrazil",
     "category": "Productivity",
     "capabilities": [

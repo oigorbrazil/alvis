@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -14,8 +15,7 @@ import sys
 import threading
 
 import brain
-from chat_memory import (AUTOMATIC_TITLE, CONVERSATION_POSITIONS, DISPLAY_TITLE, ChatMemory, atomic_text,
-                         conversation_parts, project_key, saved_checkpoints)
+from orchestrate import atomic_write_text
 from reminder_store import reminders
 from second_brain_review import review_transaction, snapshot
 
@@ -151,7 +151,7 @@ def update_note(path, identity, request):
     bom = "\ufeff" if original.startswith(b"\xef\xbb\xbf") else ""
     if path.read_bytes() != original:
         raise brain.BrainError("A nota mudou durante a revisão. Abra a versão atual antes de salvar.")
-    atomic_text(path, bom + prefix + body)
+    atomic_write_text(path, bom + prefix + body)
     return note_detail(path, identity)
 
 
@@ -196,12 +196,14 @@ def memory_switch(memory, exists, on):
         report = install(memory, hooks=True, rules=True)
         return {"enabled": True, "hooks": report.get("hooks", []), "rules": report.get("rules", [])}
     if memory.root.is_dir():
-        atomic_text(memory.root / "config.json", '{"enabled": false, "version": 1}\n')
+        atomic_write_text(memory.root / "config.json", '{"enabled": false, "version": 1}\n')
     return {"enabled": False}
 
 
 def active_memory_projects(settings):
     """Read optional local display preferences without changing captured project paths."""
+    from chat_memory import project_key
+
     if settings is None:
         return {}
     try:
@@ -232,6 +234,7 @@ def active_memory_projects(settings):
 
 
 def conversation_index(memory, group, query, page, provider="", projects_only=False, active_projects=None):
+    from chat_memory import AUTOMATIC_TITLE, DISPLAY_TITLE, project_key
     active_projects = active_projects or {}
     scopes_by_root = {alias: scope for scope, project in active_projects.items()
                       for alias in project.get("aliases", ()) if alias}
@@ -355,6 +358,7 @@ def conversation_index(memory, group, query, page, provider="", projects_only=Fa
 
 
 def conversation_links(db, parts):
+    from chat_memory import conversation_parts
     agent, source = parts[0]["agent"], parts[0]["source_session"]
     children = db.execute("""SELECT s.id FROM sessions s JOIN sessions origin ON origin.id=s.parent
         WHERE origin.agent=? AND origin.source_session=? ORDER BY s.updated DESC""", (agent, source))
@@ -373,6 +377,7 @@ def conversation_links(db, parts):
 
 
 def conversation(memory, identity, page):
+    from chat_memory import CONVERSATION_POSITIONS, conversation_parts, saved_checkpoints
     with memory.connect() as db:
         parts = conversation_parts(db, identity)
         if not parts:
@@ -421,6 +426,27 @@ class KnowledgeLibrary:
         self.write_lock = threading.Lock()
         self.review_database = policy_path.parent / "second-brain-review.sqlite3" if policy_path else None
         self.memory_projects = policy_path.parent / "memory-projects.json" if policy_path else None
+        self.workspace_database = policy_path.parent / "agent-workspace/workspace.sqlite3" if policy_path else None
+
+    def active_projects(self):
+        from chat_memory import project_key
+
+        projects = active_memory_projects(self.memory_projects)
+        if self.workspace_database and self.workspace_database.is_file():
+            with closing(sqlite3.connect(self.workspace_database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                entries = {}
+                for identity, path, label in db.execute("SELECT id,path,name FROM projects"):
+                    item = projects.setdefault(project_key(path), {"path": path, "label": label, "aliases": []})
+                    entries[identity] = item
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='folders'").fetchone():
+                    explicit = set(projects)
+                    for identity, path in db.execute("SELECT project_id,path FROM folders ORDER BY rowid"):
+                        key = project_key(path)
+                        item = entries.get(identity)
+                        if item and key not in explicit:
+                            item.setdefault("aliases", []).append(key)
+                            explicit.add(key)
+        return projects
 
     def action(self, request):
         try:
@@ -446,11 +472,16 @@ class KnowledgeLibrary:
             return snapshot(self.review_database, root, review_notes(root), force=action == "run")
         if kind == "review":
             raise brain.BrainError("A revisão não está disponível.")
-        memory = ChatMemory(root)
-        directory = root if kind == "notes" else memory.root
-        enabled = kind == "notes" or (exists and not redirected(directory) and memory.enabled() and
-                                      (directory / "memory.sqlite3").is_file() and
-                                      not redirected(directory / "memory.sqlite3"))
+        directory = root
+        enabled = True
+        if kind == "memory":
+            from chat_memory import ChatMemory
+
+            memory = ChatMemory(root)
+            directory = memory.root
+            database = directory / "memory.sqlite3"
+            enabled = (exists and not redirected(directory) and memory.enabled() and
+                       database.is_file() and not redirected(database))
         if action == "list":
             group, query = str(request.get("group", ""))[:4096], str(request.get("query", ""))[:300].strip()
             result = {"entries": [], "groups": [], "total": 0, "count": 0}
@@ -461,7 +492,7 @@ class KnowledgeLibrary:
                     provider = str(request.get("provider", ""))[:150] if group else ""
                     projects_only = request.get("projectsOnly") is True and not (group or query)
                     result = conversation_index(memory, group, query, page, provider, projects_only,
-                                                active_projects=active_memory_projects(self.memory_projects))
+                                                active_projects=self.active_projects())
             return {**result, "path": str(directory), "exists": exists, "enabled": enabled, "pageSize": PAGE_SIZE}
         if kind == "memory" and action == "switch":
             return memory_switch(memory, exists, request.get("enabled"))
@@ -515,6 +546,8 @@ class KnowledgeLibrary:
         related = []
         origin = request.get("sourceConversation")
         if origin:
+            from chat_memory import ChatMemory, conversation_parts
+
             memory = ChatMemory(root)
             with memory.connect() as db:
                 parts = conversation_parts(db, origin)

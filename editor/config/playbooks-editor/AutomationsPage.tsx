@@ -45,6 +45,7 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   failed: { label: t('Falhou', 'Failed'), tone: 'bad' },
   stopped: { label: t('Interrompida', 'Stopped'), tone: 'idle' },
   dispatch_failed: { label: t('Não conseguiu iniciar', 'Could not start'), tone: 'bad' },
+  skipped_no_changes: { label: t('Sem novidades: nenhuma chamada à IA', 'No changes: no AI call'), tone: 'idle' },
   skipped_precheck: { label: t('Pulada: a condição não foi atendida', 'Skipped: condition not met'), tone: 'idle' },
   skipped_missed: { label: t('Perdida: o serviço estava desligado', 'Missed: the service was off'), tone: 'bad' },
   skipped_unavailable: { label: t('Pulada: projeto indisponível', 'Skipped: project unavailable'), tone: 'bad' }
@@ -106,6 +107,8 @@ function blank(): AutomationDraft {
     cron: '0 9 * * 1-5',
     enabled: true,
     precheck: '',
+    check_mode: 'none',
+    check_script: '',
     precheck_timeout: 60,
     grace_minutes: 60,
     reuse_session: false
@@ -128,6 +131,8 @@ function fromAutomation(item: Automation): AutomationDraft {
     cron: item.cron,
     enabled: item.enabled,
     precheck: item.precheck ?? '',
+    check_mode: item.check_mode ?? 'none',
+    check_script: item.check_script ?? '',
     precheck_timeout: item.precheck_timeout,
     grace_minutes: item.grace_minutes,
     reuse_session: item.reuse_session
@@ -487,7 +492,7 @@ export function AutomationsPage({ onLoadSettled }: { onLoadSettled?: () => void 
   const agentName = (agent: string) => (agent === 'codex' ? 'Codex' : 'Claude')
 
   return (
-    <main className={styles.library}>
+    <main className={`${styles.library} ${styles.automationWorkspace}`}>
       <header className={styles.header}>
         <div className={styles.identity}>
           <Zap size={19} aria-hidden="true" />
@@ -670,6 +675,16 @@ export function AutomationsPage({ onLoadSettled }: { onLoadSettled?: () => void 
               />
             </fieldset>
 
+            <label>Antes de chamar a IA
+              <select value={draft.check_mode ?? 'none'} onChange={event => set({ check_mode: event.target.value as 'none' | 'git_changes' | 'script', precheck: '' })}>
+                <option value="none">Sempre executar</option><option value="git_changes">Executar quando o Git mudar</option><option value="script">Consultar um script local</option>
+              </select>
+              <small className={styles.muted}>Sem novidades, a execução agendada não chama a IA. Executar agora ignora a checagem.</small>
+            </label>
+            {draft.check_mode === 'script' && <label>Script local autorizado (.py ou .ps1, relativo à pasta)
+              <input value={draft.check_script ?? ''} maxLength={1000} onChange={event => set({ check_script: event.target.value })}/>
+              <small className={styles.muted}>A última linha pode ser {`{"wakeAgent":false}`} para dispensar a IA. Se o script falhar, o agente executa normalmente.</small>
+            </label>}
             <details className={styles.automationAdvanced}>
               <summary>{t('Opções avançadas', 'Advanced options')}</summary>
               <label>

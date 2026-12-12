@@ -111,6 +111,9 @@ export function formatDate(value: string): string {
 }
 
 export function agentLabel(agent: string): string {
+  if (agent === 'opus-agent') {
+    return 'Opus Agent'
+  }
   if (agent === 'claude') {
     return 'Claude'
   }

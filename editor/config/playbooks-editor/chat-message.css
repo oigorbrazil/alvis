@@ -1,0 +1,55 @@
+.agent-workspace { --agent-reading-width: 48rem; }
+.agent-chat-turn .agent-agent-message.chat-response {
+  display: block;
+  max-width: none;
+  margin-top: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.chat-response .agent-message-body { width: 100%; padding: 0; }
+.agent-chat-turn { margin-bottom: 36px; }
+.agent-chat-turn .agent-user-message { max-width: min(88%, 38rem); border-radius: 18px; padding: 11px 15px; }
+.chat-markdown { font-size: .96rem; font-weight: 400; line-height: 1.7; overflow-wrap: anywhere; }
+.chat-markdown p { margin: 0 0 16px; white-space: pre-wrap; line-height: inherit; }
+.chat-markdown h3, .chat-markdown h4 { margin: 26px 0 10px; line-height: 1.4; letter-spacing: -.015em; }
+.chat-markdown h3 { font-size: 1.19rem; }
+.chat-markdown h4 { font-size: 1.05rem; }
+.chat-markdown :first-child { margin-top: 0; }
+.chat-markdown ul, .chat-markdown ol { margin: 8px 0 18px; padding-left: 23px; }
+.chat-markdown li { padding-left: 3px; margin-block: 6px; }
+.chat-markdown code { padding: 2px 4px; border-radius: 4px; background: var(--opus-pane); font-family: var(--code-font-family, ui-monospace, monospace); font-size: .87em; }
+.chat-markdown a { color: var(--primary); text-underline-offset: 3px; }
+.chat-code { overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--opus-pane); margin-block: 16px; }
+.chat-code-toolbar { display: flex; justify-content: space-between; align-items: center; padding: 7px 12px; color: var(--muted-foreground); font-size: .75rem; }
+.chat-code pre { max-width: 100%; overflow-x: auto; margin: 0; padding: 8px 14px 16px; line-height: 1.65; tab-size: 2; }
+.chat-code pre code { padding: 0; background: transparent; white-space: pre; font-size: .84rem; }
+.chat-table { width: 100%; overflow-x: auto; margin-block: 16px; }
+.chat-table table { border-collapse: collapse; min-width: 100%; font-size: .88rem; }
+.chat-table th, .chat-table td { padding: 9px 12px; border-bottom: 1px solid var(--border); text-align: left; }
+.chat-markdown blockquote { padding: 12px 16px; margin: 12px 0; border: 1px solid var(--border); border-radius: 12px; color: var(--muted-foreground); }
+.chat-message-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 12px; margin-top: 8px; color: var(--muted-foreground); font-size: .7rem; }
+.chat-message-footer time { font-variant-numeric: tabular-nums; }
+.chat-copy { position: relative; display: inline-flex; align-items: center; }
+.agent-workspace .chat-copy button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 30px; min-width: 30px; padding: 5px; border: 0; border-radius: 7px; background: transparent; color: var(--muted-foreground); font-size: .74rem; }
+.agent-workspace .chat-copy button:hover { background: var(--opus-selection); color: var(--foreground); }
+.chat-copy-feedback:empty { display: none; }
+.chat-copy-feedback { position: absolute; z-index: 3; bottom: 100%; left: 0; width: max-content; max-width: 240px; padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-base); color: var(--foreground); font-size: .75rem; }
+.chat-activity { margin-bottom: 14px; color: var(--muted-foreground); font-size: .8rem; }
+.chat-activity summary { display: flex; align-items: center; gap: 7px; width: fit-content; min-height: 32px; cursor: pointer; list-style: none; }
+.chat-activity summary::-webkit-details-marker { display: none; }
+.chat-activity[open] summary > svg:first-child { transform: rotate(90deg); }
+.chat-activity pre { max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--opus-pane); padding: 12px; border-radius: 12px; line-height: 1.6; }
+.agent-chat-turn .chat-working { color: var(--muted-foreground); font-size: .85rem; margin-bottom: 12px; }
+.chat-failure { padding: 14px; margin-block: 12px; border: 1px solid var(--border); border-radius: 12px; }
+.agent-compose .agent-chosen-model { max-width: 18ch; }
+.agent-compose .agent-runtime-status { margin: 0; font-size: 12px; }
+@media(max-width: 700px) {
+  .agent-chat-turn .chat-markdown { font-size: .92rem; }
+  .agent-chat-turn .agent-user-message { max-width: 94%; }
+  .agent-chat-turn .chat-message-footer { gap: 6px; }
+  .agent-workspace .chat-copy button { min-width: 40px; min-height: 40px; }
+  .chat-activity summary { min-height: 40px; }
+  .agent-compose .agent-chosen-model { display: none; }
+}

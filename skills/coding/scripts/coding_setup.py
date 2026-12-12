@@ -61,10 +61,9 @@ def rules_block(location: str, folders: List[str], extra: List[str], generated: 
         "Frontmatter: id (YYYYMMDD-HHMM), title, area, type (nota, meeting, decisao, estudo, ideia ou "
         "daily), tags (lista), status (inbox, ativo ou arquivado), created e updated. Preserve o id nas "
         "edições.", "",
-        "### Modo Econômico do Coding Opus", "",
-        "Por padrão, uma IA conclui a tarefa. No início, prefira o modelo mais leve ou o esforço "
-        "mais baixo que dê conta, quando o cliente permitir escolher. Reserve mais esforço para "
-        "um bloqueio concreto ou uma tarefa que o exija. Consulte o resumo da conversa vinculada "
+        "### Economia de contexto do Opus Agent", "",
+        "Por padrão, uma IA conclui a tarefa. Escolha o modelo e o esforço adequados à tarefa. "
+        "Consulte o resumo da conversa vinculada "
         "e abra o histórico só para esclarecer detalhes da tarefa.", "",
         "Use a Orchestration Opus para coordenar a execução e verificar o resultado. "
         "Quando o usuário pedir uma segunda opinião, use um único subagente nativo do cliente "

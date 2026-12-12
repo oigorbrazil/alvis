@@ -16,8 +16,7 @@ python scripts/chat_memory.py status
 python scripts/chat_memory.py disable
 ```
 
-No editor, o interruptor **Memória ligada/desligada** da aba Memória faz o mesmo que `enable
---install-hooks --install-rules` e `disable`. `--brain <pasta>` vem antes do subcomando. Por padrão usa o second brain global do `brain.py`,
+`--brain <pasta>` vem antes do subcomando. Por padrão usa o second brain global do `brain.py`,
 que deve existir. Cria somente memory e configurações específicas desta função. `disable`
 interrompe capturas e conserva o histórico. Consultas pela ferramenta exigem a função ativa.
 Não reative sem pedido. Para omitir um turno, o usuário pode iniciar o pedido com “não registre”.
@@ -114,26 +113,17 @@ contexto das mensagens. SQLite serializa escritas concorrentes e cada Markdown
 verdade e o próximo registro recompõe os Markdown. A busca geral brain.py find ignora memory.
 Use chat_memory.py find/read para consultar conversas com limites de resultados.
 
-A aba Memória e as consultas da skill exibem o título original das conversas locais que já
+As consultas da skill exibem o título original das conversas locais que já
 foram capturadas. O Codex fornece o título pelo índice de sessões. No Claude Code, o título
 personalizado prevalece sobre o nome gerado. A busca usa o ID da sessão mesmo quando o chat é
-retomado em outra pasta. A lista e os detalhes são atualizados ao voltar para a aba Memória.
+retomado em outra pasta.
 Busque pelo título atual ou pelo texto de uma mensagem. Se os metadados
 da sessão estiverem indisponíveis, aparece o título salvo na memória.
-`Renomear` na aba Memória define um nome local para a conversa inteira, em todas as pastas
-associadas. A busca aceita o nome local e o automático. Para voltar ao título do cliente ou
-ao título registrado na captura, use **Voltar ao nome automático**.
+A busca aceita o título original e o nome local previamente registrado.
 
-**Excluir**, ao lado do título, pede confirmação e remove a cópia local da conversa da
-Memória, em todas as pastas associadas. Uma futura mensagem capturada desse chat pode criar
-um novo registro.
-
-Em uma conversa da aba **Memória**, use **Continuar em** e escolha um provedor da lista
-ou informe outro. O Opus monta um prompt local com o resumo, o próximo passo e trechos das
-mensagens recentes que estiverem disponíveis. Revise o texto e use **Copiar prompt** para
-colá-lo no chat de destino. A primeira linha do prompt liga o chat novo ao anterior quando
-o pedido é capturado pelos hooks ou registrado com `request`. Chats já existentes também podem
-ser ligados pelo checkpoint com `--parent ID-ANTERIOR`.
+Use `continue-in` com o identificador da conversa arquivada e o provedor de destino
+para preparar o prompt local. Chats já existentes podem ser ligados pelo checkpoint
+com `--parent ID-ANTERIOR`.
 
 **Usar ai-memory no terminal**, dentro de **Continuar em**, copia um comando que abre
 `ai-memory resume` na pasta do projeto. Escolha na lista o trabalho salvo e o agente de

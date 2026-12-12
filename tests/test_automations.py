@@ -2,6 +2,7 @@ import contextlib
 import datetime as dt
 import io
 import json
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -124,6 +125,49 @@ class AutomationTest(unittest.TestCase):
         self.store.tick(jobs, now=dt.datetime(2026, 11, 23, 10, 0))
         self.assertEqual(len(jobs.calls), 1)
         self.assertEqual(self.store.runs(item["id"])[0]["trigger"], "manual")
+
+    def test_local_script_skips_without_a_model_call_and_failures_wake(self):
+        script = self.project / 'check.py'
+        script.write_text('print(\'{"wakeAgent": false}\')', encoding='utf-8')
+        item = self.make(check_mode='script', check_script='check.py')
+        jobs = FakeJobs()
+        self.store.tick(jobs, now=dt.datetime(2026, 11, 23, 9, 1))
+        self.assertEqual(jobs.calls, [])
+        self.assertEqual(self.store.runs(item['id'])[0]['status'], 'skipped_no_changes')
+        script.write_text('raise RuntimeError("Broken checker")', encoding='utf-8')
+        self.store.tick(jobs, now=dt.datetime(2026, 11, 24, 9, 1))
+        self.assertEqual(len(jobs.calls), 1)
+        self.assertIn('executará normalmente', self.store.runs(item['id'])[0]['detail'])
+        script.write_text('print("not-json")', encoding='utf-8')
+        self.store.tick(jobs, now=dt.datetime(2026, 11, 25, 9, 1))
+        self.assertEqual(len(jobs.calls), 2)
+        self.assertIn('JSON válida', self.store.runs(item['id'])[0]['detail'])
+        for bad in ('../escape.py', str(self.project / 'check.py'), 'check.exe'):
+            with self.assertRaises(AutomationError):
+                self.make(check_mode='script', check_script=bad)
+
+    def test_git_check_detects_commits_and_same_status_content_changes(self):
+        def git(*args):
+            subprocess.run(['git', *args], cwd=self.project, check=True, capture_output=True)
+        git('init')
+        source = self.project / 'app.txt'
+        source.write_text('initial', encoding='utf-8')
+        git('add', '.')
+        git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-m', 'Initial')
+        item = self.make(check_mode='git_changes')
+        jobs = FakeJobs()
+        for day in (23, 24):
+            self.store.tick(jobs, now=dt.datetime(2026, 11, day, 9, 1))
+        self.assertEqual(len(jobs.calls), 1)
+        self.assertEqual(self.store.runs(item['id'])[0]['status'], 'skipped_no_changes')
+        source.write_text('modified one', encoding='utf-8')
+        self.store.tick(jobs, now=dt.datetime(2026, 11, 25, 9, 1))
+        source.write_text('modified two', encoding='utf-8')
+        self.store.tick(jobs, now=dt.datetime(2026, 11, 26, 9, 1))
+        self.assertEqual(len(jobs.calls), 3)
+        self.store.edit(item['id'], {'prompt': 'New review instructions'})
+        self.store.tick(jobs, now=dt.datetime(2026, 11, 27, 9, 1))
+        self.assertEqual(len(jobs.calls), 4)
 
     def test_unavailable_and_failed_dispatches(self):
         # The automation's own mode decides: writing does not depend on the remote-control switch.

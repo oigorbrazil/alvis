@@ -51,7 +51,7 @@ export function useUpdateCheck() {
       type="button"
       className={styles.updateButton}
       disabled={busy}
-      title={t('Compara a Coding Opus instalada com a do GitHub', 'Compares the installed Coding Opus with GitHub')}
+      title={t('Compara o Opus Agent instalado com a do GitHub', 'Compares the installed Opus Agent with GitHub')}
       onClick={() => void run()}
     >
       {state.kind === 'checking' ? (
@@ -74,7 +74,7 @@ export function useUpdateCheck() {
     text = (
       <span>
         <CircleCheck size={14} aria-hidden="true" className={styles.updateOk} />{' '}
-        <strong>{t('Coding Opus atualizada.', 'Coding Opus updated.')}</strong>{' '}
+        <strong>{t('Opus Agent atualizado.', 'Opus Agent updated.')}</strong>{' '}
         {t(
           `${count} ${count === 1 ? 'arquivo substituído' : 'arquivos substituídos'}, agora igual a ${describe(result.latest)}. Feche e abra o editor de novo para usar a versão nova; os chats novos já a usam.`,
           `${count} ${count === 1 ? 'file replaced' : 'files replaced'}, now the same as ${describe(result.latest)}. Close and reopen the editor to use the new version; new chats already use it.`
@@ -95,8 +95,8 @@ export function useUpdateCheck() {
       <span>
         <CircleCheck size={14} aria-hidden="true" className={styles.updateOk} />{' '}
         {t(
-          `A Coding Opus está atualizada${report.version ? ` (versão ${report.version})` : ''}: igual à última do GitHub, ${latest}.`,
-          `Coding Opus is up to date${report.version ? ` (version ${report.version})` : ''}: same as the latest on GitHub, ${latest}.`
+          `O Opus Agent está atualizado${report.version ? ` (versão ${report.version})` : ''}: igual à última do GitHub, ${latest}.`,
+          `Opus Agent is up to date${report.version ? ` (version ${report.version})` : ''}: same as the latest on GitHub, ${latest}.`
         )}
       </span>
     ) : report.canApply ? (

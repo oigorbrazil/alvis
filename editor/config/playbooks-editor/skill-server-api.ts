@@ -170,6 +170,8 @@ export type Automation = {
   weekday?: number
   enabled: boolean
   precheck: string | null
+  check_mode?: "none" | "git_changes" | "script"
+  check_script?: string | null
   precheck_timeout: number
   grace_minutes: number
   reuse_session: boolean
@@ -194,6 +196,8 @@ export type AutomationDraft = {
   cron: string
   enabled: boolean
   precheck: string
+  check_mode?: "none" | "git_changes" | "script"
+  check_script?: string | null
   precheck_timeout: number
   grace_minutes: number
   reuse_session: boolean

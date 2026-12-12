@@ -27,6 +27,8 @@ API = "https://api.github.com/repos/" + REPOSITORY
 RAW = "https://raw.githubusercontent.com/" + REPOSITORY
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 LOCAL_BUILD_FILE = ".coding-opus-local-build.json"
+INSTALLER_BUILD_FILE = ".coding-opus-installer"
+INSTALLER_MESSAGE = "Para atualizar esta instalação, execute um instalador mais recente do Coding Opus."
 LOCAL_BUILD_MESSAGE = "Esta instalação acompanha um build local do Coding Opus. Atualize a partir do repositório local."
 UPDATE_HOWTO = (
     "Para atualizar, rode de novo `npx skills add oigorbrazil/coding-opus --skill coding -g`; "
@@ -85,6 +87,8 @@ def fetch_bytes(url, timeout=30):
 def install_kind(root=SKILL_ROOT):
     """'skills' for a copy this can update; otherwise who owns the files."""
     resolved = Path(root).resolve()
+    if (resolved / INSTALLER_BUILD_FILE).is_file():
+        return "installer"
     if "plugins" in [part.lower() for part in resolved.parts] and ".claude" in [part.lower() for part in resolved.parts]:
         return "plugin"
     if any((folder / ".git").exists() for folder in (resolved, *resolved.parents)):
@@ -131,15 +135,17 @@ def scan(root, fetch):
         if not same_file(data, item.get("sha")):
             changed.append(relative)
     build = local_build(root)
+    kind = install_kind(root)
+    howto = {"installer": INSTALLER_MESSAGE}.get(kind, LOCAL_BUILD_MESSAGE if build is not None else UPDATE_HOWTO)
     report = {
         "upToDate": not changed and not missing,
         "version": local_version(root),
         "latest": {"commit": sha[:7], "date": date, "title": title},
         "changed": sorted(changed),
         "missing": sorted(missing),
-        "howto": LOCAL_BUILD_MESSAGE if build is not None else UPDATE_HOWTO,
+        "howto": howto,
         "localBuild": build,
-        "canApply": install_kind(root) == "skills" and build is None,
+        "canApply": kind == "skills" and build is None,
     }
     return report, sha, remote
 
@@ -181,6 +187,8 @@ def write_file(path, data, executable):
 def apply(root=SKILL_ROOT, fetch=fetch_json, download=fetch_bytes):
     """Bring the installed skill to GitHub's latest commit. Returns the files it replaced."""
     kind = install_kind(root)
+    if kind == "installer":
+        raise UpdateError(INSTALLER_MESSAGE)
     if kind == "plugin":
         raise UpdateError("Esta cópia é o plugin do Claude Code: atualize o marketplace em /plugin.")
     if kind == "git":

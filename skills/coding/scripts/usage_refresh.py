@@ -333,11 +333,11 @@ class UsageRefresh:
         self.contexts = {}
         self.lock = threading.Lock()
 
-    def refresh(self, providers):
+    def refresh(self, providers, *, cli_accounts=False):
         with self.lock:
             now = self.clock()
             providers = list(dict.fromkeys(providers))
-            contexts = {provider: selected_account(self.policy_path, provider) if self.readers is READERS else ('default', None)
+            contexts = {provider: selected_account(self.policy_path, provider) if self.readers is READERS and not cli_accounts else ('default', None)
                         for provider in providers}
             for provider, context in contexts.items():
                 if self.contexts.get(provider) != context:

@@ -1,0 +1,13 @@
+.agent-question-card, .agent-knowledge-tools { margin-block: 16px; padding: 16px; background: var(--opus-pane); border: 1px solid var(--border); border-radius: 14px; }
+.agent-question-card label, .agent-knowledge-tools label { display: grid; gap: 8px; margin-block-end: 12px; }
+.agent-question-card fieldset { border: 0; padding: 0; margin: 0 0 12px; min-width: 0; }.agent-question-card legend { font-weight: 600; margin-block-end: 8px; }
+.agent-question-card textarea, .agent-knowledge-tools textarea, .agent-queue textarea { width: 100%; min-height: 64px; resize: vertical; }
+.agent-workspace :is(.agent-question-card, .agent-queue, .agent-knowledge-tools) textarea { margin-block-start: 8px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; }
+.agent-queue { margin-block-end: 8px; max-height: 220px; overflow: auto; padding: 8px 14px; border: 1px solid var(--border); border-radius: 16px; background: var(--opus-pane); }
+.agent-queue summary { cursor: pointer; font-weight: 600; padding-block: 6px; }
+.agent-queue ol { padding-inline-start: 22px; }.agent-queue li { margin-block: 12px; }
+.agent-queue li strong { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-queue small, .agent-runtime-status { display: block; margin-block: 6px; }
+.agent-memory-row { padding-block: 12px; border-bottom: 1px solid var(--border); }
+.agent-knowledge-tools p { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 700px) { .agent-queue { max-height: 140px; } .agent-question-card { padding: 12px; } }

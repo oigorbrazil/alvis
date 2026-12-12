@@ -33,7 +33,7 @@ def candidates(name):
     return {**targets, "codex-legacy": codex / "skills" / name}
 
 
-def valid_skill(root, name):
+def valid_skill(root, name, required_modules=("brain",)):
     try:
         source = (root / "SKILL.md").read_text(encoding="utf-8-sig")
     except (OSError, ValueError):
@@ -41,18 +41,18 @@ def valid_skill(root, name):
     frontmatter = source.split("---", 2)
     if len(frontmatter) != 3 or frontmatter[0].strip() or f"name: {name}" not in frontmatter[1].splitlines():
         return False
-    return name != "memory-opus" or all((root / "scripts" / (part + ".py")).is_file() for part in MEMORY_MODULES)
+    return name != "memory-opus" or all((root / "scripts" / (part + ".py")).is_file() for part in required_modules)
 
 
-def memory_scripts():
+def memory_scripts(required_modules=MEMORY_MODULES):
     for path in candidates("memory-opus").values():
-        if valid_skill(path, "memory-opus"):
+        if valid_skill(path, "memory-opus", required_modules):
             return (path / "scripts").resolve()
-    raise ComponentError("Instale a Memory Opus em Integrações para acessar as notas e conversas.")
+    raise ComponentError("Instale a Memory Opus em Integrações para usar este recurso.")
 
 
-def activate_memory():
-    scripts = memory_scripts()
+def activate_memory(required_modules=MEMORY_MODULES):
+    scripts = memory_scripts(required_modules)
     path = str(scripts)
     if path not in sys.path:
         sys.path.insert(0, path)
@@ -61,7 +61,7 @@ def activate_memory():
 
 def load_memory_module(name):
     # Keep the historic module names for existing imports and the same classes across callers.
-    source = activate_memory() / (name + ".py")
+    source = activate_memory(("brain",) if name == "brain" else MEMORY_MODULES) / (name + ".py")
     module = sys.modules[name]
     spec = importlib.util.spec_from_file_location(name, source)
     module.__file__ = str(source)
@@ -162,6 +162,12 @@ def manage(name, action):
             target = candidates(name)["codex-legacy"]
         if installation(target, name) == expected:
             paths.add(target)
+    bundled = Path(__file__).resolve().parents[2] / "components" / name
+    bundled_revision = managed_commit(bundled, name) if action == "install" else None
+    if bundled_revision and valid_skill(bundled, name):
+        for target in sorted(paths):
+            deploy(bundled, target, name, bundled_revision, update=False)
+        return status()
     if paths:
         with tempfile.TemporaryDirectory(prefix="opus-component-") as directory:
             checkout = Path(directory) / "checkout"

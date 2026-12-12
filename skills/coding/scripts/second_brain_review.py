@@ -7,7 +7,7 @@ import os
 import sqlite3
 
 from brain import BrainError
-from chat_memory import ChatMemory
+from opus_components import ComponentError
 
 
 INTERVAL = timedelta(days=7)
@@ -26,6 +26,8 @@ def note_date(value):
 
 def unanswered(root, now):
     try:
+        from chat_memory import ChatMemory
+
         memory = ChatMemory(root)
         if not memory.enabled() or not (memory.root / "memory.sqlite3").is_file():
             return None
@@ -39,7 +41,7 @@ def unanswered(root, now):
                   AND s.pending NOT LIKE 'private:%' AND julianday(m.timestamp) <= julianday(?)
                 ORDER BY julianday(m.timestamp), s.id
             """, ((now - REPLY_GRACE).isoformat(),))]
-    except (BrainError, OSError, sqlite3.Error):
+    except (BrainError, ComponentError, ImportError, OSError, sqlite3.Error):
         return None
 
 
