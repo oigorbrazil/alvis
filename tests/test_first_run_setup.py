@@ -38,7 +38,7 @@ class FirstRunSetupTest(unittest.TestCase):
             source = memory_scripts().parent
         except ComponentError:
             self.skipTest("O teste de integração requer a Alvis Memory instalada.")
-        shutil.copytree(source, self.home / ".agents" / "skills" / "alvis-memory")
+        shutil.copytree(source, self.home / ".agents" / "skills" / source.name)
 
     def first_run(self, **extra):
         code = ("import hook, json, sys; sys.stdout.reconfigure(encoding='utf-8'); "
