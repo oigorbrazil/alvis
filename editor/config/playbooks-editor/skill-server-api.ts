@@ -24,7 +24,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return body
 }
 
-export type ComponentName = 'memory-opus' | 'orchestration-opus'
+export type ComponentName = 'alvis-memory' | 'orchestration-opus'
 export type ComponentInstall = 'missing' | 'managed' | 'local' | 'existing'
 export type OpusComponent = {
   name: ComponentName

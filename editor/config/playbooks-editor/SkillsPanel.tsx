@@ -3,7 +3,7 @@ import { localize as t } from './knowledge-model'
 import { manageComponent, readComponents, type ComponentInstall, type OpusComponent } from './skill-server-api'
 import styles from './Knowledge.module.css'
 
-const titles = { 'memory-opus': 'Memory Opus', 'orchestration-opus': 'Orchestration Opus' }
+const titles = { 'alvis-memory': 'Alvis Memory', 'orchestration-opus': 'Orchestration Opus' }
 
 function label(state: ComponentInstall) {
   switch (state) {

@@ -31,8 +31,8 @@ Name: "opusskills"; Description: "{cm:OpusSkills}"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
 [CustomMessages]
-brazilianportuguese.OpusSkills=Instalar Memory Opus e Orchestration Opus no Codex e no Claude Code
-english.OpusSkills=Install Memory Opus and Orchestration Opus in Codex and Claude Code
+brazilianportuguese.OpusSkills=Instalar Alvis Memory e Orchestration Opus no Codex e no Claude Code
+english.OpusSkills=Install Alvis Memory and Orchestration Opus in Codex and Claude Code
 brazilianportuguese.WebViewError=O Microsoft Edge WebView2 é necessário. Conecte-se à internet e execute o instalador novamente.
 english.WebViewError=Microsoft Edge WebView2 is required. Connect to the internet and run setup again.
 brazilianportuguese.OpusSetupError=Não foi possível preparar o Opus Agent. Consulte o log da instalação.

@@ -152,13 +152,13 @@ class TaskStoreTest(unittest.TestCase):
             self.jobs.start("project", "claude", "Different", "one")
         self.assertEqual(len(self.launches), 1)
 
-    @unittest.skipIf(ChatMemory is None, "O teste de integração requer a Memory Opus instalada.")
+    @unittest.skipIf(ChatMemory is None, "O teste de integração requer a Alvis Memory instalada.")
     def test_private_request_does_not_enter_shared_memory(self):
         task = self.jobs.start("project", "codex", "não registre este pedido privado", "private")
         self.finished(task["id"])
         self.assertEqual(ChatMemory(self.config["brain"]).search(), [])
 
-    @unittest.skipIf(ChatMemory is None, "O teste de integração requer a Memory Opus instalada.")
+    @unittest.skipIf(ChatMemory is None, "O teste de integração requer a Alvis Memory instalada.")
     def test_disabled_memory_is_not_backfilled_after_reenabling(self):
         memory = ChatMemory(self.config["brain"])
         (memory.root / "config.json").write_text('{"enabled":false}', encoding="utf-8")
