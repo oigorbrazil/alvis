@@ -24,7 +24,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $pythonVersion = '3.13.17'
 $pythonHash = '9E35319BFFEDAB8B36AD44D8F377CB4F1733BCEC257A0B6D04D94F01486DDB38'
 $releasePins = [ordered]@{
-    'memory-opus' = 'cf97658d866cc2e517617f6c99a81a665a4203ea'
+    'alvis-memory' = '6f81b93e95f291bc69ab9bfeb08e3543bc74fbf6'
     'orchestration-opus' = '56f02aea77c87f401795dc57513bf7269eae6dc2'
 }
 $versionLine = Select-String -LiteralPath (Join-Path $repo 'skills/coding/SKILL.md') -Pattern '^\s+version:\s+"?([0-9.]+)'
