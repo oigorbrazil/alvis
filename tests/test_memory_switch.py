@@ -14,7 +14,7 @@ from opus_components import ComponentError, memory_scripts
 try:
     memory_scripts()
 except ComponentError:
-    raise unittest.SkipTest("O teste de integração requer a Memory Opus instalada.")
+    raise unittest.SkipTest("O teste de integração requer a Alvis Memory instalada.")
 
 from brain import BrainError  # noqa: E402
 from chat_memory import ChatMemory  # noqa: E402

@@ -5,7 +5,7 @@ Aplicativo para trabalhar em projetos com Codex e Claude. Cada projeto tem agent
 instruções e conversas próprias. Escolha outro agente ao enviar uma mensagem e continue
 no mesmo chat. O agente executa no computador que contém os arquivos do projeto.
 
-- [Memory Opus](https://github.com/oigorbrazil/memory-opus) cuida do vault Obsidian e
+- [Alvis Memory](https://github.com/oigorbrazil/alvis-memory) cuida do vault Obsidian e
   do MCPVault. **Second Brain** reúne as notas.
 - [Orchestration Opus](https://github.com/oigorbrazil/orchestration-opus) cuida de execução,
   revisão e delegação. Tarefas comuns ficam com a IA da sessão.
@@ -13,7 +13,7 @@ no mesmo chat. O agente executa no computador que contém os arquivos do projeto
 ## Instalação
 
 **Aplicativo para Windows x64.** Execute `Opus-Agent-Setup-x64.exe`. O instalador inclui
-o Python, oferece instalar Memory Opus e Orchestration Opus e abre o editor na conclusão.
+o Python, oferece instalar Alvis Memory e Orchestration Opus e abre o editor na conclusão.
 No Windows, a interface é nativa em WPF e o .NET está incluído. O pacote nativo não precisa de WebView2. Veja como
 [gerar o instalador](windows-editor/README.md#instalador).
 
@@ -43,7 +43,7 @@ detecta as skills existentes e instala ou atualiza as cópias gerenciadas pelo a
 O editor usa o Git para baixar as duas skills públicas. Cópias ligadas a um checkout local
 acompanham o próprio checkout.
 
-Com a Memory Opus instalada, o primeiro uso reaproveita o vault existente ou prepara o
+Com a Alvis Memory instalada, o primeiro uso reaproveita o vault existente ou prepara o
 Second Brain em Documentos e grava as rotas em blocos gerenciados das regras globais. A captura
 de conversas segue a configuração já autorizada. Para configurar as rotas manualmente, use
 **/coding setup**.
@@ -145,7 +145,7 @@ skills/coding/
 ├── references/         guias de memória, chats e automações
 ├── scripts/
 │   ├── opus_components.py  instalação das skills independentes
-│   ├── brain.py e chat_memory.py  atalhos compatíveis para a Memory Opus
+│   ├── brain.py e chat_memory.py  atalhos compatíveis para a Alvis Memory
 │   ├── editor_server.py  aplicativo local
 │   └── ...             hook, automações e integração da interface
 ├── assets/             app web e pacote do Windows

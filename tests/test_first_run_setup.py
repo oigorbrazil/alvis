@@ -37,8 +37,8 @@ class FirstRunSetupTest(unittest.TestCase):
         try:
             source = memory_scripts().parent
         except ComponentError:
-            self.skipTest("O teste de integração requer a Memory Opus instalada.")
-        shutil.copytree(source, self.home / ".agents" / "skills" / "memory-opus")
+            self.skipTest("O teste de integração requer a Alvis Memory instalada.")
+        shutil.copytree(source, self.home / ".agents" / "skills" / source.name)
 
     def first_run(self, **extra):
         code = ("import hook, json, sys; sys.stdout.reconfigure(encoding='utf-8'); "
@@ -76,7 +76,7 @@ class FirstRunSetupTest(unittest.TestCase):
         self.assertFalse(self.brain.exists())
 
     def test_missing_memory_points_to_the_installer_and_preserves_the_home(self):
-        self.assertIn("Memory Opus", self.first_run())
+        self.assertIn("Alvis Memory", self.first_run())
         self.assertFalse(self.marker.exists())
         self.assertFalse(self.brain.exists())
 

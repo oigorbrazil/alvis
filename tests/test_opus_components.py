@@ -25,14 +25,14 @@ class ComponentTest(unittest.TestCase):
     def source(self, root, name, value="version one"):
         root.mkdir(parents=True, exist_ok=True)
         (root / "SKILL.md").write_text(f"---\nname: {name}\n---\n{value}\n", encoding="utf-8")
-        if name == "memory-opus":
+        if name == "alvis-memory":
             scripts = root / "scripts"
             scripts.mkdir(exist_ok=True)
             for module in components.MEMORY_MODULES:
                 (scripts / (module + ".py")).touch()
 
     def test_install_update_and_preserve_the_local_checkout(self):
-        name = "memory-opus"
+        name = "alvis-memory"
         revision = ["a" * 40]
         targets = components.skill_locations(name)
         self.source(targets["claude"], name, "local edits")
@@ -57,7 +57,7 @@ class ComponentTest(unittest.TestCase):
 
     def test_missing_component_keeps_the_editor_available(self):
         from editor_server import EditorState
-        # Other tests in the same process may have loaded Memory Opus already.
+        # Other tests in the same process may have loaded Alvis Memory already.
         loaded = mock.patch.dict(sys.modules)
         loaded.start()
         self.addCleanup(loaded.stop)
@@ -66,18 +66,18 @@ class ComponentTest(unittest.TestCase):
         editor = EditorState(self.root / "policy.json", "test")
         result = editor.library_action({"kind": "notes", "action": "list"})
         self.assertFalse(result["ok"])
-        self.assertIn("Memory Opus", result["error"])
+        self.assertIn("Alvis Memory", result["error"])
         self.assertTrue(editor.automations()["ok"])
         self.assertFalse(editor.component_action({"name": ["invalid"], "action": "update"})["ok"])
 
     def test_notes_component_can_be_installed_without_chat_history(self):
-        root = components.skill_locations("memory-opus")["codex"]
+        root = components.skill_locations("alvis-memory")["codex"]
         scripts = root / "scripts"
         scripts.mkdir(parents=True)
-        (root / "SKILL.md").write_text("---\nname: memory-opus\n---\n", encoding="utf-8")
+        (root / "SKILL.md").write_text("---\nname: alvis-memory\n---\n", encoding="utf-8")
         (scripts / "brain.py").touch()
 
-        self.assertTrue(components.valid_skill(root, "memory-opus"))
+        self.assertTrue(components.valid_skill(root, "alvis-memory"))
         self.assertEqual(components.memory_scripts(("brain",)), scripts.resolve())
         with self.assertRaises(components.ComponentError):
             components.memory_scripts()

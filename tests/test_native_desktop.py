@@ -59,7 +59,7 @@ class NativeDesktopTest(unittest.TestCase):
                         "/api/agent-usage": {"providers": {provider: {"name": provider.title(), "state": "ok", "remainingPercent": remaining, "message": "", "observedAt": "2026-12-11T12:00:00Z", "windows": [{"id": "5h", "label": "5 horas", "remainingPercent": remaining, "resetsAt": "2030-01-02T00:00:00Z"}, {"id": "week", "label": "Semanal", "remainingPercent": remaining + 5, "resetsAt": "2030-01-07T00:00:00Z"}]} for provider, remaining in [("codex", 65), ("claude", 85)]}},
                         "/api/automations": {"automations": [{"id": "test-schedule", "name": "Revisar notas do projeto", "prompt": "Confira as notas e prepare um resumo das pendências para a equipe.", "agent": "claude", "mode": "read-only", "cron": "0 9 * * *", "enabled": True}], "running": False},
                         "/api/accounts": {"accounts": {"providers": {"codex": [{"name": "Conta de trabalho", "email": "conta-teste@example.com", "selected": True, "manageable": True, "available": True}], "claude": [{"name": "default", "selected": True, "manageable": False, "available": True}]}}, "logins": []},
-                        "/api/components": {"components": [{"name": "memory-opus", "codex": "local", "claude": "missing"}, {"name": "orchestration-opus", "codex": "managed", "claude": "managed"}]}}
+                        "/api/components": {"components": [{"name": "alvis-memory", "codex": "local", "claude": "missing"}, {"name": "orchestration-opus", "codex": "managed", "claude": "managed"}]}}
                     self.respond({"ok": True, **values.get(self.path, {})})
                 def do_POST(self):
                     if self.headers.get("X-Coding-Opus-Token") != token:

@@ -11,10 +11,11 @@ import sys
 import tempfile
 
 REPOS = {
-    "memory-opus": "https://github.com/oigorbrazil/memory-opus.git",
+    "alvis-memory": "https://github.com/oigorbrazil/alvis-memory.git",
     "orchestration-opus": "https://github.com/oigorbrazil/orchestration-opus.git",
 }
 MARKER = ".coding-opus-component.json"
+MEMORY_NAMES = ("alvis-memory", "memory-opus")  # memory-opus: instalações anteriores à troca de nome
 MEMORY_MODULES = ("brain", "chat_memory", "chat_memory_setup", "chat_memory_import", "chat_titles")
 
 
@@ -41,14 +42,15 @@ def valid_skill(root, name, required_modules=("brain",)):
     frontmatter = source.split("---", 2)
     if len(frontmatter) != 3 or frontmatter[0].strip() or f"name: {name}" not in frontmatter[1].splitlines():
         return False
-    return name != "memory-opus" or all((root / "scripts" / (part + ".py")).is_file() for part in required_modules)
+    return name not in MEMORY_NAMES or all((root / "scripts" / (part + ".py")).is_file() for part in required_modules)
 
 
 def memory_scripts(required_modules=MEMORY_MODULES):
-    for path in candidates("memory-opus").values():
-        if valid_skill(path, "memory-opus", required_modules):
-            return (path / "scripts").resolve()
-    raise ComponentError("Instale a Memory Opus em Integrações para usar este recurso.")
+    for name in MEMORY_NAMES:
+        for path in candidates(name).values():
+            if valid_skill(path, name, required_modules):
+                return (path / "scripts").resolve()
+    raise ComponentError("Instale a Alvis Memory em Integrações para usar este recurso.")
 
 
 def activate_memory(required_modules=MEMORY_MODULES):

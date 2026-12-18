@@ -44,7 +44,7 @@ def first_run_setup(event: dict) -> str:
     try:
         memory_scripts()
     except ComponentError:
-        return "Instale a Memory Opus em Integrações para configurar o Second Brain.\n"
+        return "Instale a Alvis Memory em Integrações para configurar o Second Brain.\n"
     from coding_setup import automatic_setup
 
     report = automatic_setup()
