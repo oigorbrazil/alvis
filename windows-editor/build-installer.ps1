@@ -22,7 +22,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $pythonVersion = '3.13.17'
 $pythonHash = '9E35319BFFEDAB8B36AD44D8F377CB4F1733BCEC257A0B6D04D94F01486DDB38'
 $releasePins = [ordered]@{
-    'memory-opus' = '5d1ffd57028bbf3e6c305a6844283c7ac1e87007'
+    'alvis-memory' = '6f81b93e95f291bc69ab9bfeb08e3543bc74fbf6'
 }
 $versionLine = Select-String -LiteralPath (Join-Path $repo 'skills/coding/SKILL.md') -Pattern '^\s+version:\s+"?([0-9.]+)'
 if (-not $versionLine) { throw 'Could not read the Alvis version.' }

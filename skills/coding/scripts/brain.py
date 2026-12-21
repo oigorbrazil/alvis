@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compatibility entry point for notes now maintained by Memory Opus."""
+"""Compatibility entry point for notes now maintained by Alvis Memory."""
 
 import sys
 from opus_components import ComponentError, activate_memory, load_memory_module
@@ -13,7 +13,7 @@ if __name__ == "__main__":
     try:
         args = sys.argv[1:]
         if args[:1] == ["install"]:
-            # Import through the desktop compatibility module before Memory Opus is activated.
+            # Import through the desktop compatibility module before Alvis Memory is activated.
             from coding_setup import main
             raise SystemExit(main(args[1:]))
         activate_memory(("brain",))

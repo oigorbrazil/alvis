@@ -1,4 +1,4 @@
-"""Alvis setup connects the desktop and rules to the Memory Opus vault."""
+"""Alvis setup connects the desktop and rules to the Alvis Memory vault."""
 
 import argparse
 import contextlib
@@ -48,7 +48,7 @@ def rules_block(location: str, folders: List[str], extra: List[str], generated: 
     return "\n".join([
         BEGIN, "## Alvis — memória (second brain)", "",
         f"Second brain: `{location}`. É uma pasta global: vale para todos os projetos e sessões.", "",
-        "Antes de cada novo pedido substantivo, consulte as notas relevantes com a skill Memory Opus "
+        "Antes de cada novo pedido substantivo, consulte as notas relevantes com a skill Alvis Memory "
         "(`scripts/brain.py find <termos>`). Reutilize o contexto atual em continuações, respeite pedidos "
         "para pular a consulta e não busque em cumprimentos.", "",
         "| Palavra-chave | Caminho direto |", "| --- | --- |", *rows, "",

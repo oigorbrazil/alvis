@@ -1,4 +1,4 @@
-"""Compatibility import for the module owned by Memory Opus."""
+"""Compatibility import for the module owned by Alvis Memory."""
 
 from opus_components import load_memory_module
 

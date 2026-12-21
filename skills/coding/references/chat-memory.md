@@ -5,7 +5,7 @@ conversa arquivada e importar exportações do Claude, do ChatGPT ou de outra IA
 Python 3.9+, biblioteca padrão. Use o Python resolvido e a pasta desta skill. Este helper é
 independente da cota e do runner de workers.
 
-A Memory Opus não grava os pedidos e as respostas dos chats. Uma conversa entra no arquivo por
+A Alvis Memory não grava os pedidos e as respostas dos chats. Uma conversa entra no arquivo por
 importação ou por uma automação sem agente do Alvis, e as de versões anteriores continuam lá.
 
 ## Consulta
@@ -47,7 +47,7 @@ arquivo ativado, uma lista curta das conversas recentes do mesmo repositório. E
 a pasta exata. Workers não recebem esse contexto. Novas sessões carregam a configuração, e o
 Codex exige que o usuário revise e confie no hook em `/hooks`. Não escreva hashes de confiança nem
 use bypass. Hooks `UserPromptSubmit`, `Stop`, `Interrupt` e `StopFailure` de instalações antigas
-podem continuar na configuração e não gravam nada com a Memory Opus atual.
+podem continuar na configuração e não gravam nada com a Alvis Memory atual.
 
 ## Checkpoints
 

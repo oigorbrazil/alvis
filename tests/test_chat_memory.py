@@ -15,7 +15,7 @@ from opus_components import ComponentError, memory_scripts
 try:
     memory_scripts()
 except ComponentError:
-    raise unittest.SkipTest("O teste de integração requer a Memory Opus instalada.")
+    raise unittest.SkipTest("O teste de integração requer a Alvis Memory instalada.")
 
 import brain
 from chat_memory import ChatMemory, capture_hook, claude_ancestors, project_key

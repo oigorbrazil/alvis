@@ -11,11 +11,11 @@ import sys
 import tempfile
 
 REPOS = {
-    "memory-opus": "https://github.com/oigorbrazil/memory-opus.git",
+    "alvis-memory": "https://github.com/oigorbrazil/alvis-memory.git",
 }
 MARKER = ".coding-opus-component.json"
 # The memory skill was renamed; copies installed under the old name keep working.
-MEMORY_NAMES = ("memory-opus", "alvis-memory")
+MEMORY_NAMES = ("alvis-memory", "memory-opus")
 MEMORY_MODULES = ("brain", "chat_memory", "chat_memory_setup", "chat_memory_import", "chat_titles")
 
 
@@ -51,7 +51,7 @@ def memory_scripts(required_modules=MEMORY_MODULES):
         for path in (embedded, *candidates(name).values()):
             if valid_skill(path, name, required_modules):
                 return (path / "scripts").resolve()
-    raise ComponentError("Instale a Memory Opus em Integrações para usar este recurso.")
+    raise ComponentError("Instale a Alvis Memory em Integrações para usar este recurso.")
 
 
 def activate_memory(required_modules=MEMORY_MODULES):

@@ -27,14 +27,14 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      - name: Fetch Memory Opus for the integration tests
+      - name: Fetch Alvis Memory for the integration tests
         uses: actions/checkout@v7
         with:
-          repository: oigorbrazil/memory-opus
-          path: .test-components/memory-opus
+          repository: oigorbrazil/alvis-memory
+          path: .test-components/alvis-memory
           persist-credentials: false
-      - name: Make Memory Opus available to the test runner
-        run: python -c "from pathlib import Path; from shutil import copytree; copytree('.test-components/memory-opus/skills/memory-opus', Path.home() / '.agents/skills/memory-opus')"
+      - name: Make Alvis Memory available to the test runner
+        run: python -c "from pathlib import Path; from shutil import copytree; name = next(n for n in ('alvis-memory', 'memory-opus') if Path('.test-components/alvis-memory/skills', n).is_dir()); copytree(Path('.test-components/alvis-memory/skills', name), Path.home() / '.agents/skills' / name)"
       - run: python -m unittest discover -s tests -v
       - run: python skills/coding/scripts/orchestrate.py --version
 

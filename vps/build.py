@@ -7,17 +7,17 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = "5d1ffd57028bbf3e6c305a6844283c7ac1e87007"
-DIGEST = "59817fa12b779a97edb2ed70b65e6cd5a715b39809b0316f26fbf2821309c698"
+PIN = "6f81b93e95f291bc69ab9bfeb08e3543bc74fbf6"
+DIGEST = "fde0589e9ced60f72a87892dd533ecc32f206281bd1bc2a680198130d345d793"
 
 
 def build(output):
-    source = Path(tempfile.gettempdir()) / "coding-opus-installer-inputs" / f"memory-opus-{PIN}.zip"
+    source = Path(tempfile.gettempdir()) / "coding-opus-installer-inputs" / f"alvis-memory-{PIN}.zip"
     if not source.is_file():
         source.parent.mkdir(exist_ok=True)
-        urllib.request.urlretrieve(f"https://codeload.github.com/oigorbrazil/memory-opus/zip/{PIN}", source)
+        urllib.request.urlretrieve(f"https://codeload.github.com/oigorbrazil/alvis-memory/zip/{PIN}", source)
     if hashlib.sha256(source.read_bytes()).hexdigest() != DIGEST:
-        raise ValueError("Confira a versão do Memory Opus.")
+        raise ValueError("Confira a versão do Alvis Memory.")
     entries = {}
     for name in ["install.sh", "alvis-vps", "alvis-vps.service", "README.md", "requirements.txt"]:
         entries[name] = (ROOT / "vps" / name).read_bytes()
@@ -32,8 +32,8 @@ def build(output):
         for name in memory.namelist():
             relative = name.partition("/")[2]
             if relative == "LICENSE":
-                entries["skills/memory-opus/LICENSE"] = memory.read(name)
-            if relative.startswith("skills/memory-opus/") and relative.endswith((".py", ".md")):
+                entries["skills/alvis-memory/LICENSE"] = memory.read(name)
+            if relative.startswith("skills/alvis-memory/") and relative.endswith((".py", ".md")):
                 entries[relative] = memory.read(name)
     output.parent.mkdir(exist_ok=True, parents=True)
     with zipfile.ZipFile(output, "w") as archive:

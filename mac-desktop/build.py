@@ -1,6 +1,6 @@
 """Build the macOS app, for Apple Silicon and Intel. It runs on Windows, Linux and macOS.
 
-Alvis.app carries the .NET runtime, the local service and the Memory Opus. Python comes from the Mac.
+Alvis.app carries the .NET runtime, the local service and the Alvis Memory. Python comes from the Mac.
 """
 import hashlib
 from pathlib import Path
@@ -14,7 +14,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "vps"))
-from build import DIGEST, PIN  # the same reviewed version of the Memory Opus
+from build import DIGEST, PIN  # the same reviewed version of the Alvis Memory
 
 PARTS = ["scripts/*.py", "schemas/*.json", "licenses/*-LICENSE", "references/*.md"]
 
@@ -83,22 +83,22 @@ def relay_files(runtime):
 
 
 def service():
-    """The local service and the Memory Opus, as in the package of the server."""
+    """The local service and the Alvis Memory, as in the package of the server."""
     entries = {}
     for name in ["LICENSE", "skills/coding/assets/opus-account.json", "skills/coding/playbooks.yaml", "skills/coding/prices.json", "skills/coding/SKILL.md"]:
         entries[name] = (ROOT / name).read_bytes()
     for pattern in PARTS:
         for file in (ROOT / "skills/coding").glob(pattern):
             entries[file.relative_to(ROOT).as_posix()] = file.read_bytes()
-    source = Path(tempfile.gettempdir()) / "coding-opus-installer-inputs" / f"memory-opus-{PIN}.zip"
+    source = Path(tempfile.gettempdir()) / "coding-opus-installer-inputs" / f"alvis-memory-{PIN}.zip"
     if not source.is_file() or hashlib.sha256(source.read_bytes()).hexdigest() != DIGEST:
-        raise SystemExit("Rode vps/build.py primeiro: ele baixa e confere o Memory Opus.")
+        raise SystemExit("Rode vps/build.py primeiro: ele baixa e confere o Alvis Memory.")
     with zipfile.ZipFile(source) as memory:
         for name in memory.namelist():
             relative = name.partition("/")[2]
             if relative == "LICENSE":
-                entries["skills/memory-opus/LICENSE"] = memory.read(name)
-            if relative.startswith("skills/memory-opus/") and relative.endswith((".py", ".md")):
+                entries["skills/alvis-memory/LICENSE"] = memory.read(name)
+            if relative.startswith("skills/alvis-memory/") and relative.endswith((".py", ".md")):
                 entries[relative] = memory.read(name)
     return {name: data.replace(b"\r\n", b"\n") for name, data in entries.items()}
 

@@ -49,4 +49,4 @@ Para interromper o acesso e desabilitar o serviço, use ~/.local/bin/alvis-vps r
 
 Os perfis, conversas, agentes, credenciais e arquivos do PC não são copiados. Adicione o código ao servidor separadamente, por exemplo com Git. O servidor tem seu próprio Second Brain. Proteja ~/.local/share/alvis-vps/data e os backups. As credenciais Linux ficam em arquivos privados do usuário. Perfis organizam o trabalho e não isolam processos do mesmo usuário Linux. Use contas Linux distintas para separar ambientes sem confiança mútua. Evite pastas com segredos. Confira o fuso horário do VPS para agendamentos.
 
-O instalador baixa as dependências de requirements.txt em um ambiente Python isolado. A atualização mantém os dados e cria outra pasta em releases. O pacote inclui o Memory Opus (5d1ffd57028bbf3e6c305a6844283c7ac1e87007) com licença em skills/memory-opus.
+O instalador baixa as dependências de requirements.txt em um ambiente Python isolado. A atualização mantém os dados e cria outra pasta em releases. O pacote inclui o Alvis Memory (6f81b93e95f291bc69ab9bfeb08e3543bc74fbf6) com licença em skills/alvis-memory.

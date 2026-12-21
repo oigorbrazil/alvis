@@ -34,8 +34,8 @@ Name: "opusskills"; Description: "{cm:OpusSkills}"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
 [CustomMessages]
-brazilianportuguese.OpusSkills=Instalar a Memory Opus no Codex e no Claude Code
-english.OpusSkills=Install Memory Opus in Codex and Claude Code
+brazilianportuguese.OpusSkills=Instalar a Alvis Memory no Codex e no Claude Code
+english.OpusSkills=Install Alvis Memory in Codex and Claude Code
 brazilianportuguese.OpusSetupError=Não foi possível preparar o Alvis. Consulte o log da instalação.
 english.OpusSetupError=Alvis could not be prepared. See the setup log.
 

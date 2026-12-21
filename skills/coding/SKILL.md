@@ -261,16 +261,16 @@ Não incomodar do Windows ou com o aplicativo fechado.
 
 ## Skills independentes
 
-- **Memory Opus** organiza as notas do Obsidian, acessíveis em **Cérebro**.
+- **Alvis Memory** organiza as notas do Obsidian, acessíveis em **Cérebro**.
   Use a skill para consultar o vault. O comando `brain.py` encaminha as consultas.
 
 Em **Configurações → Skills e integrações**, veja a instalação no Codex e no Claude Code e instale ou
 atualize os pacotes administrados pelo editor. Cópias mantidas em checkouts locais usam
 o Git do próprio checkout.
 
-A configuração de primeiro uso usa a Memory Opus se disponível. Sem o hook do plugin,
+A configuração de primeiro uso usa a Alvis Memory se disponível. Sem o hook do plugin,
 rode `scripts/brain.py install --no-desktop` para configurar as rotas globais.
-Consulte a skill Memory Opus para usar o vault.
+Consulte a skill Alvis Memory para usar o vault.
 
 ## Workflows
 
@@ -309,8 +309,8 @@ Use `/coding` no Claude Code, `$coding` no Codex ou peça em texto.
 | --- | --- |
 | Tarefa comum ou `econômico` | Resolver com a IA atual e verificações locais |
 | `segunda opinião <tarefa>` | Revisão delimitada com um subagente do cliente |
-| `onde`, `consultar`, `registrar` | Usar a Memory Opus |
-| `setup` | Configurar o vault com a Memory Opus e registrar as rotas globais |
+| `onde`, `consultar`, `registrar` | Usar a Alvis Memory |
+| `setup` | Configurar o vault com a Alvis Memory e registrar as rotas globais |
 | `editor` | Rodar `scripts/editor_server.py --launch` com o Python da skill. No Windows, abre o aplicativo |
 | `ajuda` | Mostrar os comandos desta tabela |
 

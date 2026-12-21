@@ -10,7 +10,7 @@ no mesmo chat. O agente executa no computador que contém os arquivos do projeto
 - [Alvis no VPS](vps/README.md) mantém agentes e rotinas no Linux com o PC desligado. Exporte o instalador em **Configurações → VPS** e autorize projetos de qualquer perfil no servidor.
 - [Alvis para Android](mobile/README.md) lista os computadores da conta e conecta o celular a um projeto autorizado pela internet. O aplicativo permite enviar pedidos em modo de leitura, consultar conversas, acompanhar tarefas e usar modelos de criação.
 - [Alvis para macOS](mac-desktop/README.md) traz Dispositivos, agentes remotos do Windows, chat, Tarefas, Anotações, Biblioteca e Configurações, com o mesmo serviço local. Os outros recursos continuam só no Windows por enquanto.
-- [Memory Opus](https://github.com/oigorbrazil/memory-opus) cuida do vault Obsidian e
+- [Alvis Memory](https://github.com/oigorbrazil/alvis-memory) cuida do vault Obsidian e
   do MCPVault. **Cérebro** reúne as notas.
 
 ## Computadores
@@ -74,7 +74,7 @@ Para trocar o monitor à distância, ative **Trocar de monitor à distância** e
 ## Instalação
 
 **Aplicativo para Windows x64.** Execute `Alvis-Setup-x64.exe`. O instalador inclui
-o Python, oferece instalar a Memory Opus e abre o aplicativo na conclusão.
+o Python, oferece instalar a Alvis Memory e abre o aplicativo na conclusão.
 A interface é nativa em WPF e o .NET está incluído. Veja como [gerar o instalador](windows-editor/README.md).
 
 O código e os testes da interface nativa estão em [native-desktop](native-desktop/README.md).
@@ -99,11 +99,11 @@ No ChatGPT e no Codex, a skill aparece como **Alvis**; o nome interno e o comand
 
 ### Primeiro uso
 
-Abra o aplicativo com **/coding editor**. O instalador do Windows oferece a Memory Opus para o Codex e o Claude Code, e o
+Abra o aplicativo com **/coding editor**. O instalador do Windows oferece a Alvis Memory para o Codex e o Claude Code, e o
 aplicativo configura o Context7 em cada cliente ao abrir, quando o cliente e o Node existem. Cópias ligadas a um
 checkout local acompanham o próprio checkout.
 
-Com a Memory Opus instalada, o primeiro uso reaproveita o vault existente ou prepara o
+Com a Alvis Memory instalada, o primeiro uso reaproveita o vault existente ou prepara o
 Second Brain em Documentos e grava as rotas em blocos gerenciados das regras globais. Os chats
 não são gravados nele automaticamente. Para configurar as rotas manualmente, use **/coding setup**.
 
@@ -234,7 +234,7 @@ skills/coding/
 ├── references/         guias de memória, chats e automações
 ├── scripts/
 │   ├── opus_components.py  instalação das skills independentes
-│   ├── brain.py e chat_memory.py  atalhos compatíveis para a Memory Opus
+│   ├── brain.py e chat_memory.py  atalhos compatíveis para a Alvis Memory
 │   ├── editor_server.py  serviço local do aplicativo
 │   └── ...             hook, automações e integração da interface
 ├── assets/             aplicativo do Windows e modelo de relatório

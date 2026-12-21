@@ -47,7 +47,7 @@ def short(text, limit):
 
 
 def can_redact():
-    """Secrets are taken out by Memory Opus. Without it, nothing the person wrote in a request goes along."""
+    """Secrets are taken out by Alvis Memory. Without it, nothing the person wrote in a request goes along."""
     try:
         from chat_memory import redact
     except (ComponentError, ImportError):

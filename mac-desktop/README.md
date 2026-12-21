@@ -43,6 +43,6 @@ py mac-desktop/tests/check.py   # abre todas as telas sem monitor, com dados e a
 py mac-desktop/build.py         # gera os dois pacotes em dist/mac
 ```
 
-`build.py` usa o Memory Opus baixado por `vps/build.py` e confere a assinatura de cada programa nativo do pacote para Apple Silicon. `Alvis.icns` vem de `dotnet tests/bin/Release/net10.0/Alvis.Mac.Checks.dll --icon Alvis.icns`.
+`build.py` usa o Alvis Memory baixado por `vps/build.py` e confere a assinatura de cada programa nativo do pacote para Apple Silicon. `Alvis.icns` vem de `dotnet tests/bin/Release/net10.0/Alvis.Mac.Checks.dll --icon Alvis.icns`.
 
 A checagem usa o Avalonia sem janela. Barra de título, menus do sistema, seletor de arquivos, Finder e a liberação do macOS precisam ser vistos em um Mac.
