@@ -9,7 +9,7 @@ no mesmo chat. O agente executa no computador que contém os arquivos do projeto
 
 - [Alvis no VPS](vps/README.md) mantém agentes e rotinas no Linux com o PC desligado. Exporte o instalador em **Configurações → VPS** e autorize projetos de qualquer perfil no servidor.
 - [Alvis para Android](mobile/README.md) lista os computadores da conta e conecta o celular a um projeto autorizado pela internet. O aplicativo permite enviar pedidos em modo de leitura, consultar conversas, acompanhar tarefas e usar modelos de criação.
-- [Alvis para macOS](mac-desktop/README.md) traz agentes e chat, Tarefas, Anotações, Biblioteca e Configurações, com o mesmo serviço local. Os outros recursos continuam só no Windows por enquanto.
+- [Alvis para macOS](mac-desktop/README.md) traz Dispositivos, agentes remotos do Windows, chat, Tarefas, Anotações, Biblioteca e Configurações, com o mesmo serviço local. Os outros recursos continuam só no Windows por enquanto.
 - [Memory Opus](https://github.com/oigorbrazil/memory-opus) cuida do vault Obsidian e
   do MCPVault. **Cérebro** reúne as notas.
 

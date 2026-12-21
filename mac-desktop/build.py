@@ -55,6 +55,33 @@ def signed(data):
     return found
 
 
+def relay_files(runtime):
+    """Ship the client modules and pinned Mac dependencies without modifying system Python."""
+    import json
+    import urllib.request
+    cache = Path(tempfile.gettempdir()) / "alvis-relay-wheels"
+    cache.mkdir(exist_ok=True)
+    entries = {"mobile/" + name: (ROOT / "mobile" / name).read_bytes()
+               for name in ("pc_relay.py", "bridge.py", "project_tools.py", "internet.py")}
+    entries["mobile/mac_client.py"] = (HERE / "mac_client.py").read_bytes()
+    arm = runtime == "osx-arm64"
+    for name, (url, digest) in json.loads((HERE / "relay-wheels.json").read_text()).items():
+        if "macosx" in name and arm != ("arm64" in name):
+            continue
+        file = cache / name
+        if not file.exists() or hashlib.sha256(file.read_bytes()).hexdigest() != digest:
+            with urllib.request.urlopen(url, timeout=45) as response:
+                data = response.read()
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise ValueError(name)
+            file.write_bytes(data)
+        with zipfile.ZipFile(file) as wheel:
+            for item in wheel.namelist():
+                if item.endswith((".py", ".so", ".pem")) or "LICENSE" in item.upper() or "COPYING" in item:
+                    entries["mobile/" + item] = wheel.read(item)
+    return entries
+
+
 def service():
     """The local service and the Memory Opus, as in the package of the server."""
     entries = {}
@@ -110,6 +137,7 @@ def build(runtime, label, version, shared, stage):
     for file in sorted(published.rglob("*")):
         if file.is_file():
             files["Alvis.app/Contents/MacOS/" + file.relative_to(published).as_posix()] = file.read_bytes()
+    files.update({"Alvis.app/Contents/Resources/" + name: data for name, data in relay_files(runtime).items()})
     native = {name: signed(data) for name, data in files.items() if data[:4] in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")}
     loose = [name for name, state in native.items() if not state]
     if runtime == "osx-arm64" and loose:

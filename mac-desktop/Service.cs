@@ -28,6 +28,9 @@ static class Service
         // Python would write its cache beside the scripts, and a signed app must not change.
         Environment.SetEnvironmentVariable("PYTHONPYCACHEPREFIX", Path.Combine(Look.Home, "cache"));
         Script = Scripts();
+        var ca = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Script)!, "../../../mobile/certifi/cacert.pem"));
+        if (OperatingSystem.IsMacOS() && File.Exists(ca) && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SSL_CERT_FILE")))
+            Environment.SetEnvironmentVariable("SSL_CERT_FILE", ca);
         Python = await FindPython() ?? throw new IOException(NoPython);
         Directory.CreateDirectory(Look.Home);
         var launcher = Path.Combine(Look.Home, "launcher.json");

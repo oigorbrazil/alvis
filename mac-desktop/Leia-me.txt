@@ -18,5 +18,11 @@ Precisa do macOS 14 ou mais novo e do Python 3.9 ou mais novo.
 4. Em Configurações, o Alvis mostra se o Claude e o Codex estão prontos neste
    Mac e copia o comando do que faltar.
 
-As conversas e os agentes ficam neste Mac, em ~/.config/coding-opus. As
+5. Para usar agentes do Windows, entre em Dispositivos com o e-mail da mesma
+   conta nos dois computadores. No Windows, em Dispositivos, abra Permissões
+   ao lado do Mac, escolha o projeto e habilite Criar agentes neste PC.
+   No Mac, clique em Novo agente ou Ver agentes. Use CPython 3.9 a 3.14
+   da arquitetura do aplicativo. Mantenha o Alvis aberto nos dois aparelhos.
+
+Os agentes remotos e suas conversas ficam no Windows. Os locais ficam no Mac, em ~/.config/coding-opus. As
 anotações são arquivos Markdown em Documentos/second brain.

@@ -32,7 +32,7 @@ public partial class MainWindow : Window
     bool ready, leaving, ticking;
 
     static readonly (string Key, string Name, string Icon)[] areas =
-        [("agents", "Agentes", "chat"), ("tasks", "Tarefas", "tasks"), ("notes", "Anotações", "book"), ("library", "Biblioteca", "library"), ("settings", "Configurações", "gear")];
+        [("agents", "Agentes", "chat"), ("tasks", "Tarefas", "tasks"), ("notes", "Anotações", "book"), ("library", "Biblioteca", "library"), ("devices", "Dispositivos", "laptop"), ("settings", "Configurações", "gear")];
 
     internal string Area => area;
     internal bool Ready => ready;
@@ -56,7 +56,7 @@ public partial class MainWindow : Window
         noticeClock.Tick += (_, _) => HideNotice();
         Opened += (_, _) => Run(Connect);
         Closing += LeaveSafely;
-        Closed += (_, _) => { Look.Changed -= Repaint; clock.Stop(); noticeClock.Stop(); api.Dispose(); };
+        Closed += (_, _) => { remoteSession.Cancel(); Look.Changed -= Repaint; clock.Stop(); noticeClock.Stop(); api.Dispose(); };
     }
 
     void Frame()
@@ -143,6 +143,7 @@ public partial class MainWindow : Window
             ready = true;
             await LoadAgents();
             clock.Start();
+            if (address == "") Run(ResumeDevices);
             Go(area == "" ? "agents" : area);
         }
         catch (Exception e) when (Expected(e))
@@ -182,6 +183,8 @@ public partial class MainWindow : Window
         if (ticking || !ready) return;
         ticking = true;
         ticks++;
+        if (ticks % 3 == 0 && waitingLogin && area == "devices") Run(CheckLogin);
+        if (ticks % 30 == 0 && deviceOwner != "") Run(() => RefreshDevices(false));
         try
         {
             if (ticks % 20 == 0) await api.Call("/api/ping", seconds: 10);
@@ -218,6 +221,7 @@ public partial class MainWindow : Window
         switch (area)
         {
             case "agents": AgentsPage(); break;
+            case "devices": Run(DevicesPage); break;
             case "tasks": Run(TasksPage); break;
             case "notes": Run(NotesPage); break;
             case "library": Run(LibraryPage); break;
@@ -234,7 +238,7 @@ public partial class MainWindow : Window
         e.Handled = true;
         switch (e.Key)
         {
-            case Key.D1 or Key.D2 or Key.D3 or Key.D4: Go(areas[e.Key - Key.D1].Key); break;
+            case Key.D1 or Key.D2 or Key.D3 or Key.D4 or Key.D5: Go(areas[e.Key - Key.D1].Key); break;
             case Key.OemComma: Go("settings"); break;
             case Key.N when area == "notes": Run(NewNote); break;
             case Key.N when area == "tasks": TaskSheet(); break;

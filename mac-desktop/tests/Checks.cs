@@ -242,6 +242,67 @@ static class Checks
         window.Go("notes");
         await Until(() => Shows("Compras"), "A anotação salva ao sair não está na lista.");
 
+        bool signed=false, pending=false;
+        var sent="";
+        window.TestAccount = request =>
+        {
+            var data=System.Text.Json.JsonSerializer.SerializeToNode(request)!;
+            var action=data["action"]!.ToString();
+            if (action=="email") pending=true;
+            if (action=="code") { pending=false; signed=true; }
+            if (action=="leave") signed=false;
+            return Task.FromResult(System.Text.Json.JsonSerializer.SerializeToNode(new {
+                signedIn=signed, user=signed?new { id="a",email="mac@example.invalid" }:null,
+                login=pending?new {state="pending",email="mac@example.invalid"}:null })!);
+        };
+        window.Relay = async (request, token, progress) =>
+        {
+            var data=System.Text.Json.JsonSerializer.SerializeToNode(request)!;
+            var spec=data["spec"];
+            if (spec?["op"]?.ToString()=="run")
+            {
+                sent=spec["provider"]+"-"+spec["access"];
+                if (spec["prompt"]?.ToString()=="parar") await Task.Delay(10000,token);
+            }
+            return System.Text.Json.JsonSerializer.SerializeToNode(new {
+                computers=new[]{new { name="PC do escritório",id="b",peer="other",online=true }},
+                agents=new[]{new {key="atlas",name="Atlas",provider="codex"}},
+                name="Atlas",text="Resposta do Windows" })!;
+        };
+        Click("Dispositivos");
+        await Until(()=>Shows("Conectar ao Windows"),"Entrada da conta");
+        Type("E-mail da conta Alvis","mac@example.invalid");
+        Click("Enviar link de acesso");
+        await Until(()=>Shows("Confirmar código"),"Código da conta");
+        Type("Código do e-mail","123456");
+        Click("Confirmar código");
+        await Until(()=>Shows("PC do escritório"),"Descoberta do Windows");
+        Picture("12-dispositivos");
+        Click("Ver agentes");
+        await Until(()=>Shows("Atlas"),"Lista remota");
+        Click("Novo agente");
+        await Until(()=>Shows("Criar no Windows"),"Criar no computador");
+        Type("Nome do agente","Atlas");
+        Click("Criar no Windows");
+        await Until(()=>Shows("Resposta do Windows"),"Histórico remoto");
+        Click("Provedor remoto"); await Pick("Claude");
+        Click("Permissões"); await Pick("Pedir aprovação");
+        Type("Mensagem para Atlas","teste");
+        Click("Enviar");
+        That(sent=="claude-ask","Provedor e permissão por pedido");
+        Picture("13-agente-remoto");
+        Type("Mensagem para Atlas","parar");
+        Click("Enviar"); Click("Parar");
+        await Until(()=>Shows("Parada solicitada"),"Parar agente");
+        Click("Agentes");
+        await Until(()=>Shows("Conversar"),"Voltar aos agentes remotos");
+        Click("Conversar");
+        await Until(()=>Shows("Somente leitura"),"A conversa reabre sem elevar acesso");
+        window.Go("devices");
+        await Until(()=>Shows("Sair da conta"),"Conta conectada");
+        Click("Sair da conta");
+        await Until(()=>Shows("Conectar ao Windows"),"Sair da conta");
+
         // Settings, in the two themes.
         window.Go("settings");
         await Until(() => Shows("Alvis para macOS") && Shows("Verificar de novo"), "As configurações não abriram.");

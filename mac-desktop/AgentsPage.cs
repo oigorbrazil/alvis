@@ -70,7 +70,7 @@ public partial class MainWindow
         search.TextChanged += (_, _) => { agentWord = search.Text ?? ""; PaintRoster(); };
         var add = IconButton("plus", "Novo agente", () => AgentSheet(), 34);
         add.Margin = new Thickness(6, 0, 0, 0);
-        var head = Line(search, add);
+        var head = Line(search, IconButton("laptop", "Agentes remotos", () => Go("devices"), 34), add);
         head.Margin = new Thickness(12, 12, 12, 8);
         chatStage = new Border();
         stage.Child = Beside(head, roster, chatStage, 272);

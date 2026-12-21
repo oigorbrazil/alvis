@@ -1,8 +1,8 @@
 # Alvis para macOS
 
-Aplicativo nativo em C# com Avalonia. Usa o mesmo serviço local em Python do Windows (`skills/coding/scripts`) e o mesmo visual. Esta é a primeira etapa: agentes e chat, Tarefas, Anotações, Biblioteca e Configurações.
+Aplicativo nativo em C# com Avalonia. Usa o mesmo serviço local em Python do Windows (`skills/coding/scripts`) e o mesmo visual. Inclui agentes locais, chat, Dispositivos, agentes hospedados no Windows, Tarefas, Anotações, Biblioteca e Configurações.
 
-Ficam para as próximas etapas: voz, pet, controle do computador, compartilhamento de tela e arquivos entre computadores, conta do Alvis, Cérebro, Ideias, Workflows, avisos do sistema e ligação com o celular.
+Ficam para as próximas etapas: voz, pet, controle do computador, compartilhamento de tela e arquivos entre computadores, hospedagem de agentes no Mac, Cérebro, Ideias, Workflows, avisos do sistema e ligação com o celular.
 
 ## Instalar
 
@@ -20,10 +20,17 @@ Requer macOS 14 ou mais novo e Python 3.9 ou mais novo. Escolha o pacote do proc
 
 As conversas ficam em `~/.config/coding-opus`. As anotações são arquivos Markdown em `Documentos/second brain`.
 
+## Conectar ao Windows
+
+1. Em **Dispositivos** no Mac, informe o e-mail da conta que já usa no Alvis do Windows. Abra o link no Mac ou informe o código. O canal usa CPython padrão de 3.9 a 3.14, da mesma arquitetura do aplicativo.
+2. No Windows, abra **Dispositivos**, atualize a lista e clique em **Permissões** ao lado do nome do Mac. Selecione o projeto, habilite **Criar agentes neste PC** e escolha o limite de acesso. As permissões ficam no Windows.
+3. No Mac, clique em **Novo agente** ou **Ver agentes** no computador online. A lista inclui agentes criados ou transferidos para o projeto pelo canal remoto. Os agentes locais comuns permanecem privados.
+4. Escolha Codex ou Claude, configurado no Windows. O chat abre em somente leitura. Acesso total exige confirmação no Windows para cada pedido. Parar ou sair da conversa durante a execução solicita interrupção. Mantenha os dois aplicativos abertos.
+
 ## O que saber
 
 - **Enter** envia e **Shift+Enter** quebra a linha. Durante o trabalho, a mensagem orienta o agente no próximo passo; **Pôr na fila** deixa para depois.
-- **Command+1 a 4** troca de área, **Command+N** cria o item da área aberta e **Command+,** abre as configurações.
+- **Command+1 a 5** troca de área, **Command+N** cria o item da área aberta e **Command+,** abre as configurações.
 - Documentos abrem no programa deles e textos no editor padrão. Outros arquivos são apenas mostrados no Finder: o aplicativo não executa o que um agente criou.
 - Se uma anotação mudar em outro programa, o Alvis pergunta antes de salvar e nunca escreve por cima.
 
