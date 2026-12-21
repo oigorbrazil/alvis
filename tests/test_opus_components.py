@@ -25,7 +25,7 @@ class ComponentTest(unittest.TestCase):
     def source(self, root, name, value="version one"):
         root.mkdir(parents=True, exist_ok=True)
         (root / "SKILL.md").write_text(f"---\nname: {name}\n---\n{value}\n", encoding="utf-8")
-        if name == "memory-opus":
+        if name in components.MEMORY_NAMES:
             scripts = root / "scripts"
             scripts.mkdir(exist_ok=True)
             for module in components.MEMORY_MODULES:
@@ -69,6 +69,12 @@ class ComponentTest(unittest.TestCase):
         self.assertIn("Memory Opus", result["error"])
         self.assertTrue(editor.automations()["ok"])
         self.assertFalse(editor.component_action({"name": ["invalid"], "action": "update"})["ok"])
+
+    def test_memory_is_found_under_its_new_name_too(self):
+        root = components.skill_locations("alvis-memory")["claude"]
+        self.source(root, "alvis-memory")
+
+        self.assertEqual(components.memory_scripts(), (root / "scripts").resolve())
 
     def test_notes_component_can_be_installed_without_chat_history(self):
         root = components.skill_locations("memory-opus")["codex"]

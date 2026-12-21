@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compatibility entry point for existing Coding Opus memory commands and hooks."""
+"""Compatibility entry point for existing Alvis memory commands and hooks."""
 
 import io
 import json

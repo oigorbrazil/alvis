@@ -119,7 +119,7 @@ flag/value pairs, `--flag=value`, config overrides and substituted arguments.
 
 ## Unsupported MCP features
 
-Plain CLI workers do not appear on Coding Opus's orchestration board. The runner cannot provide live
+Plain CLI workers do not appear on Alvis's orchestration board. The runner cannot provide live
 mid-turn steering or approval dialogs. Claude and Codex quota readings are available through
-`usage` without MCP; other readings still need Coding Opus or the user as [playbooks.md](playbooks.md)
+`usage` without MCP; other readings still need Alvis or the user as [playbooks.md](playbooks.md)
 describes. Use a connected orchestration app's MCP board tools when board or steering capabilities matter.

@@ -1,0 +1,3 @@
+interface:
+  display_name: "Alvis"
+  short_description: "Abre o Alvis e consulta as suas conversas e notas."

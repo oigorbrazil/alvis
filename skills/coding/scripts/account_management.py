@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import contextlib
+import datetime as dt
 import json
 import os
 from pathlib import Path
@@ -18,11 +20,15 @@ import uuid
 import orchestrate
 
 LOGIN_TIMEOUT = 600
+DETAILS_SECONDS = 60
 MARKER = '.coding-opus-profile.json'
 AUTH_HOSTS = {
     'codex': {'auth.openai.com', 'chatgpt.com'},
     'claude': {'claude.ai', 'claude.com', 'console.anthropic.com'},
 }
+# One login that the CLI keeps by itself: the Alvis reads it and adds no other accounts.
+CLI_LOGINS = ('agy',)
+WINDOW_NAMES = {'weekly': 'cota semanal', '5h': 'cota de 5 horas', 'daily': 'cota diária', 'monthly': 'cota mensal'}
 CREDENTIAL_ENV = ('OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN', 'OPENAI_BASE_URL',
                   'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_BASE_URL')
 
@@ -102,29 +108,84 @@ def account_transaction(policy):
                 fcntl.flock(stream, fcntl.LOCK_UN)
 
 
+def short(value):
+    return value.strip() if isinstance(value, str) and value.strip() and len(value) <= 320 else None
+
+
+def claude_details(value):
+    """What `claude auth status` says about the login. It carries no token."""
+    plan = short(value.get('planTier')) or short(value.get('subscriptionType'))
+    email, organization = short(value.get('email')), short(value.get('orgName'))
+    if email and organization and email in organization:
+        organization = None  # the one of a personal account only repeats the address
+    return {'email': email, 'plan': plan, 'organization': organization,
+            'id': short(value.get('orgId')), 'until': short(value.get('loginExpiresAt')), 'method': short(value.get('authMethod'))}
+
+
+def codex_details(home):
+    """The public claims of the sign-in of Codex: who, which plan and since when. The tokens stay in the file."""
+    try:
+        raw = json.loads((home / 'auth.json').read_text(encoding='utf-8'))
+        segment = raw['tokens']['id_token'].split('.')[1]
+        claims = json.loads(base64.urlsafe_b64decode(segment + '=' * (-len(segment) % 4)))
+        about = claims.get('https://api.openai.com/auth')
+        about = about if isinstance(about, dict) else {}
+        groups = [item for item in about.get('organizations') or [] if isinstance(item, dict)]
+        group = next((item for item in groups if item.get('is_default')), groups[0] if groups else {})
+        since = claims.get('auth_time')
+        since = dt.datetime.fromtimestamp(since, dt.timezone.utc).isoformat() if type(since) is int and since > 0 else None
+    except (OSError, ValueError, OverflowError, IndexError, KeyError, AttributeError, TypeError):
+        return {'email': None}
+    title = short(group.get('title'))
+    return {'email': short(claims.get('email')), 'name': short(claims.get('name')), 'plan': short(about.get('chatgpt_plan_type')),
+            'organization': None if title == 'Personal' else title, 'id': short(about.get('chatgpt_account_id')),
+            'since': since, 'paidUntil': short(about.get('chatgpt_subscription_active_until'))}
+
+
+def agy_details(output):
+    """What `agy usage --json` says about the login: the quota groups of the plan, never a token."""
+    found = next((value for value in reversed(orchestrate.json_values(output, 'json')) if isinstance(value, dict)), None)
+    if not found:
+        if re.search(r'not (?:logged|signed) in|log ?in to', output, re.IGNORECASE):
+            return {'authenticated': False}
+        raise ValueError('Antigravity gave no answer')
+    data = (found.get('command') or {}).get('data') if isinstance(found.get('command'), dict) else None
+    groups = [group for group in (data or {}).get('groups') or [] if isinstance(group, dict)]
+    if found.get('status') != 'SUCCESS' or not groups:
+        if re.search(r'not (?:logged|signed) in|log ?in to|unauthenticated', json.dumps(found), re.IGNORECASE):
+            return {'authenticated': False}
+        raise ValueError('Antigravity did not read the quota')
+    windows = [WINDOW_NAMES.get(bucket.get('window'), '') for group in groups for bucket in group.get('buckets') or [] if isinstance(bucket, dict)]
+    kinds = ', '.join(dict.fromkeys(window for window in windows if window))
+    models = [match.group(1) for group in groups
+              if (match := re.search(r':\s*(.+)$', str(group.get('description') or '')))]
+    return {'authenticated': True, 'plan': short('Google' + (' · ' + kinds if kinds else '')),
+            'models': short(', '.join(models)), 'groups': short(', '.join(str(group.get('name')) for group in groups if group.get('name')))}
+
+
+def agy_info():
+    command = [*orchestrate.launch_command(orchestrate.resolve_executable('agy')), 'usage', '--json']
+    done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=30, cwd=Path.home(),
+                          creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    return agy_details((done.stdout + b'\n' + done.stderr).decode('utf-8', errors='replace'))
+
+
 def auth_info(provider, home):
+    if provider == 'agy':
+        return agy_info()
+    own = home or orchestrate.default_account_home(provider)
     command = [*orchestrate.launch_command(orchestrate.resolve_executable(provider)),
                *orchestrate.AUTH_COMMANDS[provider]]
-    process = orchestrate.start_process(command, home, subprocess.DEVNULL, subprocess.PIPE,
+    process = orchestrate.start_process(command, own if own.is_dir() else Path.home(), subprocess.DEVNULL, subprocess.PIPE,
                                         subprocess.PIPE, profile_environment(provider, home))
     try:
         stdout, stderr = process.communicate(timeout=15)
         if provider == 'claude':
             value = json.loads(stdout)
-            email = value.get('email')
-            return {'authenticated': value.get('loggedIn') is True,
-                    'email': email if isinstance(email, str) and len(email) <= 320 else None}
+            return {'authenticated': value.get('loggedIn') is True, **claude_details(value)}
         output = (stdout + stderr).decode('utf-8', errors='replace').lower()
-        email = None
-        try:
-            raw = json.loads((home / 'auth.json').read_text(encoding='utf-8'))
-            token = raw.get('tokens', {}).get('id_token', '')
-            segment = token.split('.')[1]
-            email = json.loads(base64.urlsafe_b64decode(segment + '=' * (-len(segment) % 4))).get('email')
-        except (OSError, ValueError, IndexError, AttributeError):
-            pass
         return {'authenticated': process.returncode == 0 and 'logged in' in output and 'not logged in' not in output,
-                'email': email if isinstance(email, str) and len(email) <= 320 else None}
+                **codex_details(own)}
     finally:
         orchestrate.stop_process_tree(process)
         for stream in (process.stdout, process.stderr):
@@ -146,6 +207,7 @@ class AccountManager:
         self.lock = threading.RLock()
         self.jobs = {}
         self.identities = {}
+        self.known = {}
         self.usage = None
 
     def _entries(self, provider):
@@ -193,9 +255,46 @@ class AccountManager:
                             pass
                     row['authenticated'] = identity.get('authenticated')
                     row['email'] = identity.get('email') or row['email']
+            for provider in CLI_LOGINS:
+                accounts['providers'][provider] = [{'name': 'default', 'from': 'cli', 'email': None, 'ready': True, 'selected': True,
+                                                    'manageable': False, 'authenticated': None}]
+                selected[provider] = 'default'
             logins = [{key: job.get(key) for key in ('id', 'provider', 'name', 'state', 'url', 'userCode', 'needsCode', 'error')}
                       for job in self.jobs.values()]
             return {'ok': True, 'accounts': accounts, 'selected': selected, 'logins': logins}
+
+    def details(self, force=False):
+        """Each login as its own CLI describes it: plan, organization and dates. Asked again after a minute."""
+        state = self.snapshot()
+        wanted = [(provider, row['name']) for provider, rows in state['accounts']['providers'].items() for row in rows
+                  if provider in AUTH_HOSTS or provider in CLI_LOGINS]
+
+        def ask(key):
+            with self.lock:
+                kept = self.known.get(key)
+            if kept and not force and time.monotonic() - kept[0] < DETAILS_SECONDS:
+                return key, kept[1]
+            provider, name = key
+            began = time.monotonic()
+            try:
+                found = dict(self.checker(provider, None if provider in CLI_LOGINS else orchestrate.account_home(self.policy, provider, name)))
+                found['state'] = 'in' if found.pop('authenticated', None) is True else 'out'
+            except orchestrate.PlanError:
+                found = {'state': 'missing'}  # the program of the provider is not on this computer
+            except (OSError, ValueError, TypeError, AttributeError, KeyError, subprocess.SubprocessError):
+                found = {'state': 'unknown'}
+            with self.lock:
+                self.known[key] = (began, found)
+            return key, found
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            found = dict(pool.map(ask, wanted))
+        return {**state, 'details': {provider: {name: found[(owner, name)] for owner, name in wanted if owner == provider}
+                                     for provider in (*AUTH_HOSTS, *CLI_LOGINS)}}
+
+    def _free_name(self, provider):
+        taken = {row['name'] for row in orchestrate.account_entries(self.policy, provider)}
+        return next(name for name in (f'conta-{number}' for number in range(1, len(taken) + 2)) if name not in taken)
 
     def _scan(self, job, stream):
         try:
@@ -255,6 +354,7 @@ class AccountManager:
                 if current == job['previousSelected']:
                     self._select(job['provider'], job['name'])
                 self.identities[(job['provider'], job['name'])] = identity
+                self.known.pop((job['provider'], job['name']), None)
                 job['state'] = 'complete'
         except AccountError as error:
             with self.lock:
@@ -305,6 +405,8 @@ class AccountManager:
             action, provider = request.get('action'), request.get('provider')
             if action == 'state':
                 return self.snapshot()
+            if action == 'details':
+                return self.details(request.get('force') is True)
             if action == 'usage':
                 with self.lock:
                     if self.usage is None:
@@ -315,6 +417,8 @@ class AccountManager:
             if provider not in orchestrate.ACCOUNT_PROVIDERS:
                 raise AccountError('invalid-provider')
             name = request.get('name')
+            if action == 'add' and name is None:
+                name = self._free_name(provider)
             if action in ('add', 'login', 'select', 'remove'):
                 try:
                     orchestrate.validate_account_name(name)
@@ -354,6 +458,7 @@ class AccountManager:
                     with account_transaction(self.policy):
                         orchestrate.remove_account(self.policy, provider, name, False)
                     self.identities.pop((provider, name), None)
+                    self.known.pop((provider, name), None)
                     if request.get('deleteData') is True:
                         folder = orchestrate.accounts_root(self.policy) / provider
                         for home in folder.glob(f'{name}.*') if folder.exists() else []:

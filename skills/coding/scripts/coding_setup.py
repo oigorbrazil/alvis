@@ -1,4 +1,4 @@
-"""Coding Opus setup connects the desktop and rules to the Memory Opus vault."""
+"""Alvis setup connects the desktop and rules to the Memory Opus vault."""
 
 import argparse
 import contextlib
@@ -46,7 +46,7 @@ def rules_block(location: str, folders: List[str], extra: List[str], generated: 
     rows = [f"| {route_key(f)} | `{location}/{f}/` |" for f in folders if f != "99-Templates"]
     rows += [r for r in extra if r.split("|")[1].strip() not in generated]
     return "\n".join([
-        BEGIN, "## Coding Opus — memória (second brain)", "",
+        BEGIN, "## Alvis — memória (second brain)", "",
         f"Second brain: `{location}`. É uma pasta global: vale para todos os projetos e sessões.", "",
         "Antes de cada novo pedido substantivo, consulte as notas relevantes com a skill Memory Opus "
         "(`scripts/brain.py find <termos>`). Reutilize o contexto atual em continuações, respeite pedidos "
@@ -61,11 +61,11 @@ def rules_block(location: str, folders: List[str], extra: List[str], generated: 
         "Frontmatter: id (YYYYMMDD-HHMM), title, area, type (nota, meeting, decisao, estudo, ideia ou "
         "daily), tags (lista), status (inbox, ativo ou arquivado), created e updated. Preserve o id nas "
         "edições.", "",
-        "### Economia de contexto do Opus Agent", "",
+        "### Economia de contexto do Alvis", "",
         "Por padrão, uma IA conclui a tarefa. Escolha o modelo e o esforço adequados à tarefa. "
         "Consulte o resumo da conversa vinculada "
         "e abra o histórico só para esclarecer detalhes da tarefa.", "",
-        "Use a Orchestration Opus para coordenar a execução e verificar o resultado. "
+        "Coordene a execução e verifique o resultado. "
         "Quando o usuário pedir uma segunda opinião, use um único subagente nativo do cliente "
         "em modo somente leitura, com escopo delimitado. Se o provedor solicitado não estiver disponível, "
         "use Continuar em na Memória para preparar o contexto.", "",

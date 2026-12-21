@@ -1,0 +1,22 @@
+ALVIS PARA MACOS
+
+Precisa do macOS 14 ou mais novo e do Python 3.9 ou mais novo.
+
+1. Arraste o Alvis para a pasta Aplicativos.
+
+2. O Alvis ainda não tem a assinatura paga da Apple, então o Mac bloqueia a
+   primeira abertura. Abra o Terminal, cole a linha abaixo e tecle Enter:
+
+   xattr -dr com.apple.quarantine /Applications/Alvis.app
+
+   Ela libera somente o Alvis. Depois, abra o aplicativo normalmente.
+
+3. Se o Alvis pedir o Python, cole no Terminal:
+
+   xcode-select --install
+
+4. Em Configurações, o Alvis mostra se o Claude e o Codex estão prontos neste
+   Mac e copia o comando do que faltar.
+
+As conversas e os agentes ficam neste Mac, em ~/.config/coding-opus. As
+anotações são arquivos Markdown em Documentos/second brain.

@@ -128,10 +128,47 @@ raise SystemExit(main())
                     time.sleep(.05)
                 self.assertEqual(turn['state'], 'succeeded', turn)
                 self.assertIn('Resposta de '+provider, turn['result'])
+                folder = next(f for f in (self.root / 'agent-workspace/runner/tasks').iterdir()
+                              if 'Teste de '+provider in runner.read_json(f / 'plan.json')['workers'][0]['task'].rsplit('Pedido atual', 1)[1])
+                sent = runner.load_task(runner.read_json(folder / 'execution-plan.json')['workers'][0], folder)
+                prompt = (folder / 'run/workers/remote/prompt.txt').read_text(encoding='utf-8')
+                self.assertIn(runner.WORKER_CONTRACT, sent)
+                self.assertNotIn(runner.WORKER_CONTRACT, prompt)
+                self.assertIn(runner.CHAT_CONTRACT, prompt)
+                if provider == 'codex':
+                    # A first message arrives alone, without an objective or a Git report about itself.
+                    self.assertNotIn('Objetivo:', prompt)
+                    self.assertNotIn('Git status', prompt)
         self.assertEqual(len(page['turns']), 2)
         for path in workspace.jobs.home.rglob('execution-plan.json'):
             self.assertNotIn('opusRuntime', runner.read_json(path)['workers'][0])
             self.assertIn('opusRuntime', runner.read_json(path.with_name('plan.json'))['workers'][0])
+
+    def test_replies_lose_only_a_trailing_worker_handoff(self):
+        from agent_conversation import split_result
+        marker = '\n<opus-checkpoint>{"pending": "Revisar"}</opus-checkpoint>'
+        handoff = '\n\n**STATUS:** NEEDS_CONTEXT\nSUMMARY: Falta a tarefa.'
+        for text, visible, report in (
+                ('Oi! Como posso ajudar?' + handoff, 'Oi! Como posso ajudar?', {}),
+                ('Feito.' + handoff + marker, 'Feito.', {'pending': 'Revisar'}),
+                ('Feito.' + marker + handoff, 'Feito.', {'pending': 'Revisar'}),
+                ('STATUS: DONE\nSUMMARY: Tudo pronto.', 'Tudo pronto.', {}),
+                ('STATUS: DONE é a última linha do relatório.', 'STATUS: DONE é a última linha do relatório.', {}),
+                ('STATUS: BLOCKED\nSUMMARY: exemplo\n\nEsse é o formato.', 'STATUS: BLOCKED\nSUMMARY: exemplo\n\nEsse é o formato.', {}),
+                ('', '', {}), (None, None, {})):
+            with self.subTest(text=text):
+                self.assertEqual(split_result(text), (visible, report))
+                if text:  # Replies saved on Windows keep its line endings.
+                    self.assertEqual(split_result(text.replace('\n', '\r\n')), (visible.replace('\n', '\r\n'), report))
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows consoles')
+    def test_background_programs_share_one_hidden_console(self):
+        probe = ("import ctypes;k=ctypes.windll.kernel32;h=k.GetConsoleWindow();"
+                 "print(bool(k.GetConsoleCP()), bool(ctypes.windll.user32.IsWindowVisible(h)))")
+        parent = 'import subprocess,sys;sys.stdout.write(subprocess.run([sys.executable,"-c",sys.argv[1]],capture_output=True,text=True).stdout)'
+        result = subprocess.run([sys.executable, '-c', parent, probe], capture_output=True, text=True,
+                                creationflags=runner.BACKGROUND_FLAGS)
+        self.assertEqual(result.stdout.split(), ['True', 'False'])
 
 
 if __name__ == '__main__': unittest.main()

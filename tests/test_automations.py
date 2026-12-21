@@ -112,6 +112,9 @@ class AutomationTest(unittest.TestCase):
         self.assertEqual(len(jobs.calls), 1)
         self.assertEqual([run["status"] for run in self.store.runs(item["id"])], ["skipped_missed", "dispatched"])
         self.assertEqual(self.store.show(item["id"])["next_run"], "2026-11-25T09:00")
+        notice = self.store.notices()[0]
+        self.assertEqual((notice["name"], notice["status"]), (item["name"], "skipped_missed"))
+        self.assertEqual(set(notice), {"id", "turn", "name", "status", "created"})
 
     def test_precheck_gates_schedules_but_run_now_bypasses_it(self):
         failing = f'"{sys.executable}" -c "import sys; sys.exit(3)"'

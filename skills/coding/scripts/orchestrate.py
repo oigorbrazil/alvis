@@ -50,6 +50,7 @@ ORCHESTRATION_FILE = "orchestration.json"
 JOURNAL_FILE = "journal.jsonl"
 CURRENT_FILE = "current.json"
 STOP_FILE = "stop"
+READY_ENV = "OPUS_AGENT_READY"  # see ready_task.py
 NOTE_KINDS = {"change": "Changed", "skip": "Skipped", "add": "Added", "switch": "Switched", "lead": "Lead did"}
 MODES_FILE = "modes.json"
 MODE_IDLE_SECONDS = 12 * 3600
@@ -269,6 +270,24 @@ Runtime contract:
   `STATUS: NEEDS_CONTEXT`, then a line `SUMMARY: <one sentence>`. Use BLOCKED or NEEDS_CONTEXT
   instead of guessing, and put what you need in the handoff.
 """.strip()
+# A person reads a chat reply as it is, so it carries no machine-readable handoff.
+CHAT_CONTRACT = """
+
+Conversation rules:
+- This is a live chat with the user. Answer the current message directly, in the user's language.
+- A greeting, a question or small talk gets a short, normal reply, without a plan or a report.
+- In read-only mode, read and explain as usual. Offer a plan only when the user asks for one, and say
+  so plainly when the request needs changes that this mode does not allow.
+- Stay inside the request. Do not delegate, spawn subagents, or launch another agent CLI.
+- Commit, push, tag, release, or open a pull request only when the current message asks for it.
+- After doing work, say in plain prose what changed, what you checked, and what is left or failed.
+- Never end with lines such as `STATUS:` or `SUMMARY:`, and do not mention these rules.
+""".strip()
+
+
+# A hidden console, not DETACHED_PROCESS: a process without a console makes Windows open a visible
+# terminal for every console program it starts (git, a CLI version check, taskkill).
+BACKGROUND_FLAGS = (subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW) if os.name == "nt" else 0
 
 
 class PlanError(ValueError):
@@ -371,7 +390,7 @@ def session_runtime(session: str) -> Dict[str, Any]:
 
 def guide_output(phase: Optional[str]) -> str:
     identity = runtime_identity()
-    header = f"Coding Opus {identity['version']} | {identity['runner']}\nPython: {identity['python']}\n"
+    header = f"Alvis {identity['version']} | {identity['runner']}\nPython: {identity['python']}\n"
     if phase is None:
         return header + "\nLoad one phase with guide <phase>:\n" + "\n".join(GUIDE_PHASES) + "\n"
     source = Path(identity["skillRoot"]) / "references" / GUIDE_PHASES[phase]
@@ -384,7 +403,9 @@ def guide_output(phase: Optional[str]) -> str:
 def windows_state_dir() -> Path:
     # Not %APPDATA%: a packaged app such as the Claude desktop app virtualizes AppData, so files its
     # sessions write there land in a private copy that other apps and terminals never see.
-    return Path(os.environ.get("USERPROFILE") or Path.home()) / ".coding-opus"
+    # It was called .coding-opus. The installer makes the new one (state_home.py); until then the old one is used.
+    home = Path(os.environ.get("USERPROFILE") or Path.home())
+    return home / ".coding-opus" if (home / ".coding-opus").is_dir() and not (home / ".alvis").exists() else home / ".alvis"
 
 
 def default_policy_path() -> Path:
@@ -1325,7 +1346,7 @@ def account_provider(provider: Any) -> str:
 
 
 def load_accounts(policy_path: Path) -> Dict[str, Any]:
-    """Read Coding Opus account profiles and rotation order."""
+    """Read Alvis account profiles and rotation order."""
     path = accounts_path(policy_path)
     empty = {"providers": {provider: [] for provider in ACCOUNT_PROVIDERS}, "order": {}}
     if not path.exists():
@@ -1364,7 +1385,7 @@ def save_accounts(policy_path: Path, data: Dict[str, Any]) -> None:
 
 
 def account_entries(policy_path: Path, provider: str) -> List[Dict[str, Any]]:
-    """List named Coding Opus accounts."""
+    """List named Alvis accounts."""
     return [{**entry, "linked": False, "available": True}
             for entry in load_accounts(policy_path)["providers"].get(provider, [])]
 
@@ -1642,30 +1663,7 @@ def usage_payload(
             "cachePath": str(policy_path.with_name(USAGE_FILE)), "providers": providers, "accounts": accounts}
 
 
-EDITOR_TEMPLATE = Path(__file__).resolve().parent.parent / "assets" / "editor.html"
-EDITOR_SERVER = Path(__file__).resolve().parent / "editor_server.py"
-
-
-def start_editor(policy_path: Path, open_browser: bool = True) -> Dict[str, Any]:
-    """Serve the playbooks editor on 127.0.0.1 in the background, so the page can save the file.
-
-    The runner never imports a network module: editor_server.py picks the port, starts the
-    server and opens the browser, then prints where it lives.
-    """
-    loaded_playbooks(policy_path)  # fail here, not in the browser, on unreadable playbooks
-    command = [sys.executable, str(EDITOR_SERVER), "--launch", "--policy", str(policy_path)]
-    if not open_browser:
-        command.append("--no-open")
-    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", timeout=60)
-    if result.returncode != 0:
-        raise PlanError(f"the editor server did not start: {(result.stderr or result.stdout).strip()}")
-    payload = json.loads(result.stdout)
-    payload.update({"playbooks": str(effective_playbooks_path(policy_path)),
-                    "saveTo": str(user_playbooks_path(policy_path))})
-    return payload
-
-
-REPORT_TEMPLATE = EDITOR_TEMPLATE.with_name("report.html")
+REPORT_TEMPLATE = Path(__file__).resolve().parent.parent / "assets" / "report.html"
 REPORT_PAGE_FILE = "report.html"
 REPORT_SLOT = "\n__REPORT_JSON__\n"
 
@@ -2004,6 +2002,7 @@ def model_catalog(policy_path: Path) -> Dict[str, Any]:
                 "id": slug, "source": "cli",
                 "description": entry.get("description") if isinstance(entry.get("description"), str) else None,
                 "upgrade": upgrade if isinstance(upgrade, str) else None,
+                "fast": any(isinstance(tier, dict) and tier.get("id") == "priority" for tier in entry.get("service_tiers") or []),
             })
     try:
         priced = load_prices(policy_path)["models"]
@@ -2123,7 +2122,8 @@ def estimated_prompt_tokens(text: str) -> int:
     return max(1, -(-len(text) // 4))
 
 
-RAW_TOKEN_PARTS = ("input_tokens", "output_tokens", "cached_input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+RAW_TOKEN_PARTS = ("input_tokens", "output_tokens", "cached_input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens",
+                   "cache_read_tokens")
 
 
 def normalized_usage(usage: Dict[str, Any]) -> Dict[str, Any]:
@@ -2137,7 +2137,9 @@ def normalized_usage(usage: Dict[str, Any]) -> Dict[str, Any]:
             raise PlanError(f"usage.{key} must be a nonnegative integer")
     if any(key in usage for key in TOKEN_PARTS):
         return {key: int(usage.get(key, 0)) for key in TOKEN_PARTS}
-    cached = int(usage.get("cached_input_tokens", 0))
+    # Antigravity names the cached part cache_read_tokens and counts it inside input_tokens, like Codex;
+    # its thinking_tokens are already inside output_tokens (total_tokens = input + output).
+    cached = int(usage.get("cached_input_tokens", usage.get("cache_read_tokens", 0)))
     uncached = int(usage.get("input_tokens", 0)) - cached
     if uncached < 0:
         raise PlanError("usage.cached_input_tokens exceeds input_tokens")
@@ -2570,6 +2572,20 @@ def validate_allow_commands(value: Any, worker_id: str, mode: str) -> List[str]:
         if command not in commands:
             commands.append(command)
     return commands
+
+
+def runtime_choice(name: str) -> str:
+    """What the app decided for this conversation, "" when it did not."""
+    path = os.environ.get('OPUS_AGENT_RUNTIME')
+    try:
+        return str(json.loads(Path(path).read_text(encoding='utf-8')).get(name) or '') if path else ''
+    except (OSError, ValueError, AttributeError):
+        return ''
+
+
+def runtime_web() -> str:
+    """"live" or "off" for whether this conversation searches the internet."""
+    return runtime_choice('web')
 
 
 def claude_command_rules(commands: Sequence[str]) -> List[str]:
@@ -3222,17 +3238,29 @@ def build_invocation(
                 tool_args = [str(Path(__file__).with_name('agent_tools.py')), os.environ['OPUS_AGENT_RUNTIME']]
                 server += ['--config', 'mcp_servers.opus.command=' + json.dumps(sys.executable),
                            '--config', 'mcp_servers.opus.args=' + json.dumps(tool_args),
-                           '--config', 'mcp_servers.opus.tool_timeout_sec=1200']
+                           '--config', 'mcp_servers.opus.tool_timeout_sec=1200',
+                           # Without this Codex refuses every tool of the app, since nobody can answer its own prompt here.
+                           # What needs the person, such as using the PC, still asks in the window of Alvis.
+                           '--config', 'mcp_servers.opus.default_tools_approval_mode="approve"']
+            web = runtime_web()
+            if web:
+                server += ['--config', 'web_search=' + ('live' if web == 'live' else 'disabled')]
             adapter = [sys.executable, str(Path(__file__).with_name("agent_codex.py")),
                        "--cwd", str(cwd), "--output", str(result_path), "--mode", mode]
             if os.environ.get('OPUS_AGENT_RUNTIME'):
                 adapter += ['--runtime', os.environ['OPUS_AGENT_RUNTIME']]
-            for option, value in (("--model", model), ("--effort", effort), ("--resume", resume)):
+            if not resume and os.environ.get("ALVIS_CODEX_TEMPORARY") == "1":
+                adapter.append("--ephemeral")
+            for option, value in (("--model", model), ("--effort", effort), ("--resume", resume), ("--steer", str(worker_dir / "steer"))):
                 if value:
                     adapter += [option, value]
             return [*adapter, "--", *server], True, "jsonl", result_path
         sandbox = "read-only" if mode == "read-only" else "workspace-write"
         args += ["exec", "--sandbox", sandbox]
+        if "ALVIS_SPLIT_CHAT" in os.environ and (web := runtime_web()):
+            args += ["--config", "web_search=" + ("live" if web == "live" else "disabled")]
+        if not resume and os.environ.get("ALVIS_CODEX_TEMPORARY") == "1":
+            args.append("--ephemeral")
         if resume:
             args.append("resume")
         args += ["--json", "--output-last-message", str(result_path)]
@@ -3254,6 +3282,9 @@ def build_invocation(
     if provider == "claude":
         launch = launch_command(resolve_executable("claude"))
         permission = "plan" if mode == "read-only" else "acceptEdits"
+        hosted = runtime_choice("hostedReview") if mode=="write" else ""
+        if hosted:
+            permission={"ask":"manual","auto":"auto","full":"bypassPermissions"}[hosted]
         args = [
             *launch,
             "--print",
@@ -3266,16 +3297,24 @@ def build_invocation(
         help_text = command_help(launch, help_cache, help_lock)
         if not help_text.strip():
             raise PlanError("cannot read Claude --help for safety flags; repair the CLI/help command before starting a worker")
+        if "ALVIS_SPLIT_CHAT" in os.environ and "--no-session-persistence" in help_text:
+            args.append("--no-session-persistence")
         if "--setting-sources" in help_text:
             args += ["--setting-sources", "user"]
-        if "--permission-prompts" in help_text:
+        if hosted and ("--permission-prompts" not in help_text or "--mcp-config" not in help_text
+                       or f'"{permission}"' not in help_text):
+            raise PlanError("Atualize o Claude Code no PC de destino para usar este modo de aprovação.")
+        if hosted in ("ask","auto"):
+            args += ["--permission-prompts","host","--permission-prompt-tool","mcp__opus__opus_approval"]
+        elif "--permission-prompts" in help_text:
             args += ["--permission-prompts", "none"]
         if "--disable-slash-commands" in help_text:
             args.append("--disable-slash-commands")
         if os.environ.get("OPUS_AGENT_MANAGED_CONVERSATION") == "1" and "--include-partial-messages" in help_text:
             args.append("--include-partial-messages")
         if "--disallowedTools" in help_text:
-            args += ["--disallowedTools", CLAUDE_AGENT_TOOLS + (',AskUserQuestion' if os.environ.get('OPUS_AGENT_RUNTIME') else '')]
+            args += ["--disallowedTools", CLAUDE_AGENT_TOOLS + (',AskUserQuestion' if os.environ.get('OPUS_AGENT_RUNTIME') else '')
+                     + (',WebSearch,WebFetch' if runtime_web() == 'off' else '')]
         allow_commands = worker.get("allowCommands") or []
         opus_tools = []
         if os.environ.get('OPUS_AGENT_RUNTIME') and '--mcp-config' in help_text:
@@ -3284,7 +3323,8 @@ def build_invocation(
             atomic_write_json(config_path, {'mcpServers': {'opus': {
                 'command': sys.executable, 'args': [str(Path(__file__).with_name('agent_tools.py')), str(runtime_path)]}}})
             args += ['--mcp-config', str(config_path)]
-            opus_tools = ['mcp__opus__opus_tool_search', 'mcp__opus__opus_tool_call', 'mcp__opus__opus_ask_user']
+            opus_tools = ['mcp__opus__opus_tool_search', 'mcp__opus__opus_tool_call', 'mcp__opus__opus_ask_user', 'mcp__opus__opus_plan',
+                          *(['WebSearch'] if runtime_web() == 'live' else [])]
         if (allow_commands and mode == "write") or opus_tools:
             if "--allowedTools" not in help_text:
                 raise PlanError("this Claude CLI has no --allowedTools, so allowCommands cannot be honored; "
@@ -3298,8 +3338,14 @@ def build_invocation(
             args += ["--model", model]
         if effort:
             args += ["--effort", effort]
+        if "--autocompact" in help_text and runtime_choice("compact"):
+            args += ["--autocompact", runtime_choice("compact")]
         if resume:
             args += ["--resume", resume]
+        if (os.environ.get("OPUS_AGENT_MANAGED_CONVERSATION") == "1" and not is_batch_file(args[0])
+                and all(flag in help_text for flag in ("--input-format", "--replay-user-messages"))):
+            args = [sys.executable, str(Path(__file__).with_name("agent_claude.py")), "--steer", str(worker_dir / "steer"),
+                    "--", *args, "--input-format", "stream-json", "--replay-user-messages"]
         return args, True, "jsonl", result_path
 
     if provider == "agy":
@@ -3329,6 +3375,10 @@ def build_invocation(
         if resume:
             args += ["--conversation", resume]
         args.append(f"--print={worker['task']}")
+        # In the app's chat the text shows while it is written: stream-json sends each piece as it comes.
+        if os.environ.get("OPUS_AGENT_MANAGED_CONVERSATION") == "1" and "stream-json" in help_text:
+            args[args.index("json", len(launch))] = "stream-json"
+            return args, False, "jsonl", result_path
         return args, False, "json", result_path
 
     if provider == "kimi":
@@ -3773,8 +3823,19 @@ def text_from_value(value: Any) -> str:
     return ""
 
 
+def agy_event(value: Any) -> Optional[Dict[str, Any]]:
+    """Antigravity's stream-json wraps each event as {"event": name, name: {...}}."""
+    if isinstance(value, dict) and isinstance(value.get("event"), str) and isinstance(value.get(value["event"]), dict):
+        return value[value["event"]]
+    return None
+
+
 def result_text_from_values(values: Sequence[Any]) -> str:
     for value in reversed(values):
+        if isinstance(value, dict) and value.get("event") == "result" and agy_event(value):
+            text = text_from_value(agy_event(value))
+            if text:
+                return text
         if isinstance(value, dict) and value.get("type") == "result":
             text = text_from_value(value)
             if text:
@@ -3826,6 +3887,9 @@ def extract_metrics(values: Sequence[Any]) -> Dict[str, Any]:
         if not isinstance(value, dict):
             continue
         usage = value.get("usage") or value.get("tokenUsage") or value.get("token_usage")
+        if value.get("event") == "result" and agy_event(value):
+            usage = agy_event(value).get("usage")
+            value = {**value, "type": "result"}
         if isinstance(usage, dict) and usage:
             metrics["usage"] = normalized_usage(usage)
             if value.get("type") == "turn.completed":
@@ -3888,6 +3952,9 @@ def classify_result(
                 error = f"worker returned {final.get('subtype', 'an error result')}"
             if provider == "claude" and final.get("type") != "result":
                 error = "Claude output did not end with a result object"
+            ending = agy_event(final) if provider == "agy" and final.get("event") == "result" else final if provider == "agy" else None
+            if ending and isinstance(ending.get("status"), str) and ending["status"] != "SUCCESS":
+                error = f"worker returned {ending['status']}"
     if not text and extract_details(values)["permissionDenials"]:
         error = "permission denied: worker produced no result after denied actions"
     if error:
@@ -4363,7 +4430,7 @@ def spawn_terminal_observer(launcher: Tuple[str, str], title: str, command: List
     options: Dict[str, Any] = {"cwd": str(cwd), "stdin": subprocess.DEVNULL,
                                "stdout": subprocess.DEVNULL, "shell": False}
     if sys.platform == "win32":
-        options["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+        options["creationflags"] = BACKGROUND_FLAGS
     else:
         options["start_new_session"] = True
     with (run_dir / RUNNER_STDERR_FILE).open("ab") as errors:
@@ -4592,6 +4659,30 @@ def run_worker_attempt(
                 "costCapUsd": applied_cost_cap,
             },
         )
+        request = None
+        if READY_ENV in os.environ and stdin_prompt:
+            from ready_task import pending_request
+            request = pending_request()
+
+        def receive(running: Optional[subprocess.Popen] = None) -> bool:
+            """Opened ahead of the request: the text arrives now, or the run ends without having asked anything."""
+            nonlocal started_clock
+            from ready_task import MARK, wait_for_request
+            text = wait_for_request(request, run_dir / STOP_FILE, running)
+            if not text:
+                return False
+            worker["task"] = worker["task"].replace(MARK, text)
+            prompt_path.write_text(worker["task"], encoding="utf-8")
+            outcome["startedAt"], started_clock = now_iso(), time.monotonic()
+            return True
+
+        # Only the Codex adapter opens the conversation before it reads the request.
+        opens_first = str(Path(__file__).with_name("agent_codex.py")) in args
+        if request is not None and not opens_first and not receive():
+            if root is not None:
+                checkouts.leave(root, worker_id)
+            tracker.finish(worker_id, {})
+            return settle(status="skipped", error="stopped on request", failureKind="stopped")
         with stdout_path.open("wb") as stdout_file, stderr_path.open("wb") as stderr_file:
             stdin_mode = subprocess.PIPE if stdin_prompt else subprocess.DEVNULL
             if (run_dir / STOP_FILE).exists():
@@ -4606,7 +4697,10 @@ def run_worker_attempt(
             outcome["processStartTime"] = process_start_time(process.pid)
             state.update_worker(worker_id, {"pid": process.pid, "processStartTime": outcome["processStartTime"]})
             if stdin_prompt and process.stdin is not None:
-                feed_stdin(process.stdin, worker["task"].encode("utf-8"))
+                unasked = request is not None and opens_first and not receive(process)
+                if unasked and process.poll() is None:
+                    stop_process_tree(process)
+                feed_stdin(process.stdin, b"" if unasked else worker["task"].encode("utf-8"))
             if terminals is not None:
                 terminals.started(worker, cwd)
             exit_code, ended = watch_process(
@@ -5592,8 +5686,8 @@ def mode_reminder(mode: Dict[str, Any], everywhere: bool) -> str:
     goal = mode.get("goal") if mode.get("goal") in MODE_GOALS else "balanced"
     where = "in every project" if everywhere else "for this project"
     parts = [
-        (f"Coding Opus economy mode is on {where}." if goal == "solo" else
-         f"Coding Opus orchestration is on {where}, so the user does not need to call it."),
+        (f"Alvis economy mode is on {where}." if goal == "solo" else
+         f"Alvis orchestration is on {where}, so the user does not need to call it."),
         f"Goal: {goal}, {MODE_GOALS[goal]}.",
     ]
     if mode.get("care") == "careful":
@@ -5762,11 +5856,11 @@ def passive_spend_line(payload: Dict[str, Any], quota_text: str) -> str:
     lead = payload["lead"]["total"]
     if not lead["responses"]:
         # A new session's transcript has no responses yet: nothing to estimate, so say so plainly.
-        return f"Coding Opus passive: this session has no lead responses yet, {payload['delegatedRuns']} delegated runs. {quota_text}"
+        return f"Alvis passive: this session has no lead responses yet, {payload['delegatedRuns']} delegated runs. {quota_text}"
     cost = lead["listPriceEstimateUsd"]
     amount = f"~${cost:.2f} list" if cost is not None else "list-price estimate unknown"
     models = ", ".join(model.removeprefix("claude-") for model in payload["lead"]["models"]) or "model unknown"
-    return (f"Coding Opus passive: this session {amount} on {models} ({lead['cacheReadShare']:.0%} cache reads), "
+    return (f"Alvis passive: this session {amount} on {models} ({lead['cacheReadShare']:.0%} cache reads), "
             f"{payload['delegatedRuns']} delegated runs. {quota_text}")
 
 
@@ -5776,7 +5870,7 @@ def passive_brief(settings: Dict[str, Any]) -> str:
                   if os.name == "nt" else shlex.join(paths))
     return (
         f"Use the coding skill; runner: {invocation} <command>. "
-        "Coding Opus passive: work normally without a playbook unless asked; check for a bounded worker "
+        "Alvis passive: work normally without a playbook unless asked; check for a bounded worker "
         "(scout, edit, test, review) before substantial work. Keep coupled work and integration with the lead. "
         "Use one economy worker with fresh subscription quota; pin model/effort and announce briefly. "
         "Run usage --refresh-subscriptions if quota is unknown or stale. "
@@ -6049,9 +6143,7 @@ def detach_run(
     args.append("--terminals" if terminals_enabled(plan["policy"], terminals) else "--no-terminals")
     options: Dict[str, Any] = {"shell": False}
     if os.name == "nt":
-        options["creationflags"] = (
-            subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
-        )
+        options["creationflags"] = BACKGROUND_FLAGS
     else:
         options["start_new_session"] = True
     with (target / RUNNER_STDOUT_FILE).open("wb") as stdout, (target / RUNNER_STDERR_FILE).open("wb") as stderr:
@@ -6179,8 +6271,9 @@ def run_batch(
     if expected_provider:
         for worker, requested in zip(plan["workers"], requested_plan["workers"]):
             # An unset model in the app means the provider's own configured default.
+            worker["task"] = worker["task"].replace(WORKER_CONTRACT, CHAT_CONTRACT)
             worker.update(model=requested.get("model"), effort=requested.get("effort"),
-                          modelNote="Provider configuration" if not requested.get("model") else "Selected in Opus Agent")
+                          modelNote="Provider configuration" if not requested.get("model") else "Selected in Alvis")
     refusal = breaker_refusal(requested_run_dir, plan["workers"], reopen)
     if refusal:
         raise PlanError(refusal)
@@ -7805,7 +7898,7 @@ def _dispatch_cli(argv: Optional[Sequence[str]] = None, *, legacy: bool) -> int:
         from editor_server import launch
 
         policy_path = (args.policy or default_policy_path()).expanduser().resolve()
-        print(json.dumps(launch(policy_path, open_browser=not args.no_open), ensure_ascii=False))
+        print(json.dumps(launch(policy_path, open_app=not args.no_open), ensure_ascii=False))
         return 0
 
     previous_session = os.environ.get("CODING_OPUS_SESSION")
@@ -7862,11 +7955,6 @@ def _dispatch_cli(argv: Optional[Sequence[str]] = None, *, legacy: bool) -> int:
                 print(str(path))
                 return 0
             print(playbook_output(policy_path, args.id, args.pick, args.json))
-            return 0
-        if args.command == "editor":
-            policy_path = (args.policy or default_policy_path()).expanduser().resolve()
-            payload = start_editor(policy_path, open_browser=not args.no_open)
-            print(json.dumps(payload, indent=2, ensure_ascii=False))
             return 0
         if args.command == "probe":
             if args.all:
@@ -7932,7 +8020,8 @@ def _dispatch_cli(argv: Optional[Sequence[str]] = None, *, legacy: bool) -> int:
             policy_path = (args.policy or default_policy_path()).expanduser().resolve()
             path, text = lead_handoff(folder, args.reason, policy_path)
             print(text, end="")
-            print(f"\nSaved to {path}. Save it to shared chat memory too: chat_memory.py checkpoint --id <id> --file \"{path}\"")
+            print(f"\nSaved to {path}. If this conversation is already in the enabled conversation archive, "
+                  f"save a checkpoint too: chat_memory.py checkpoint --id <id> --file \"{path}\"")
             return 0
         if args.command == "wait":
             print(json.dumps(wait_payload(args.folder, args.timeout), indent=2, ensure_ascii=False))

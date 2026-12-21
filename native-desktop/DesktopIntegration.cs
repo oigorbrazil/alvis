@@ -1,7 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 
-namespace OpusAgent.Native;
+namespace Alvis.Native;
 internal static class DesktopIntegration
 {
  [DllImport("dwmapi.dll")]
@@ -20,16 +20,17 @@ internal static class DesktopIntegration
  internal static void Register()
  {
   var programs=Environment.GetFolderPath(Environment.SpecialFolder.Programs);
-  var path=Path.Combine(programs,"Opus Agent.lnk");
+  var path=Path.Combine(programs,"Alvis.lnk");
   var type=Type.GetTypeFromProgID("WScript.Shell") ?? throw new IOException("O menu Iniciar não está disponível.");
   dynamic shell=Activator.CreateInstance(type)!;
   dynamic link=shell.CreateShortcut(path);
   try {
    string target=link.TargetPath;
    var root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Coding Opus","Editor")+Path.DirectorySeparatorChar;
+   var alvis=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Alvis")+Path.DirectorySeparatorChar;
    var installed=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Coding Opus")+Path.DirectorySeparatorChar;
-   if(File.Exists(path)&&!string.Equals(target,Environment.ProcessPath,StringComparison.OrdinalIgnoreCase)&&!Path.GetFullPath(target).StartsWith(root,StringComparison.OrdinalIgnoreCase)&&!Path.GetFullPath(target).StartsWith(installed,StringComparison.OrdinalIgnoreCase))throw new IOException("Já existe um atalho Opus Agent de outra instalação.");
-   link.TargetPath=Environment.ProcessPath;link.WorkingDirectory=AppContext.BaseDirectory;link.Arguments="";link.Description="Opus Agent";link.IconLocation=Environment.ProcessPath+",0";link.Save();
+   if(File.Exists(path)&&!string.Equals(target,Environment.ProcessPath,StringComparison.OrdinalIgnoreCase)&&!Path.GetFullPath(target).StartsWith(root,StringComparison.OrdinalIgnoreCase)&&!Path.GetFullPath(target).StartsWith(alvis,StringComparison.OrdinalIgnoreCase)&&!Path.GetFullPath(target).StartsWith(installed,StringComparison.OrdinalIgnoreCase))throw new IOException("Já existe um atalho Alvis de outra instalação.");
+   link.TargetPath=Environment.ProcessPath;link.WorkingDirectory=AppContext.BaseDirectory;link.Arguments="";link.Description="Alvis";link.IconLocation=Environment.ProcessPath+",0";link.Save();StartupEntry.Follow();
   } finally { Marshal.FinalReleaseComObject(link);Marshal.FinalReleaseComObject(shell); }
  }
 }

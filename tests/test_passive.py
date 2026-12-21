@@ -330,7 +330,7 @@ class PassiveTest(unittest.TestCase):
             self.assertEqual(quota.call_count, 1)
         context = value["hookSpecificOutput"]
         self.assertEqual(context["hookEventName"], "PostToolUse")
-        self.assertIn("Coding Opus passive: this session", context["additionalContext"])
+        self.assertIn("Alvis passive: this session", context["additionalContext"])
         self.assertNotIn("work normally", context["additionalContext"])
         self.assertEqual(self.hook("PostToolUse"), "")
         self.now += 15 * 60
@@ -398,7 +398,7 @@ class PassiveTest(unittest.TestCase):
             self.assertEqual(self.mode()["reason"], "CODING_OPUS_PASSIVE=0")
             for goal in ("passive", "save", "balanced", "max", "freestyle"):
                 self.mode("on", "--goal", goal)
-                self.assertIn("Coding Opus", self.hook(session=goal))
+                self.assertIn("Alvis", self.hook(session=goal))
                 with mock.patch.dict(os.environ, {"CODING_OPUS_WORKER": "1"}), mock.patch.object(
                     r, "read_mode_state", side_effect=AssertionError("worker must return before reads")
                 ):

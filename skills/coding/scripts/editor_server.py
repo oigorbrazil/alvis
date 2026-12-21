@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve the local Opus Agent app with a per-launch token."""
+"""Local service of the Alvis app, reached on 127.0.0.1 with a per-launch token."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ import sqlite3
 import sys
 import threading
 import time
-import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import socketserver
 from pathlib import Path
@@ -19,17 +18,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import orchestrate  # noqa: E402  (same folder; local config and provider helpers)
 from usage_refresh import UsageRefresh
 from account_management import AccountManager
+from opus_account import OpusAccount
 import opus_components
 from automations import AutomationError, Automations
 import automation_service
 import context7_integration
-import rtk_integration
 from remote_control import stop_legacy_server
 from remote_jobs import task_store_home
 
-PAGE = Path(__file__).resolve().parent.parent / "assets" / "editor.html"
 MAX_BODY = 1 << 20
-# Stop when the page has not pinged for this long (it pings every 20 s), or if it never connects.
+# Stop when the app has not pinged for this long (it pings every 20 s), or if it never connects.
 IDLE_AFTER_PING = 90
 IDLE_BEFORE_FIRST_PING = 600
 
@@ -55,29 +53,24 @@ class EditorState:
         self.started = time.monotonic()
         self.account_lock = threading.Lock()
         self.automation_lock = threading.Lock()
-        self.picker_lock = threading.Lock()
         self.integration_lock = threading.Lock()
         self.usage_refresh = UsageRefresh(policy_path)
         self.agent_usage_refresh = UsageRefresh(policy_path)
         self.account_manager = AccountManager(policy_path)
+        self.opus_account = OpusAccount(Path(policy_path).parent / "opus-account")
         self.library = None
         self.library_lock = threading.Lock()
         self.components_lock = threading.Lock()
         self.agent_lock = threading.Lock()
         self.workspace = None
-        self.device = None
 
-    def agent_action(self, path: str, body: Dict[str, Any]) -> Dict[str, Any]:
-        from agent_device import AgentDevice
+    def agent_action(self, body: Dict[str, Any]) -> Dict[str, Any]:
         from agent_workspace import AgentWorkspace
 
         with self.agent_lock:
             if self.workspace is None:
                 self.workspace = AgentWorkspace(self.policy_path)
-                self.device = AgentDevice(self.policy_path, self.workspace)
-                self.device.start()
-            if path == "/api/agent-device":
-                return self.device.action(body)
+                self.workspace.purge_expired()
         return self.workspace.action(body)
 
     def library_action(self, body: Dict[str, Any]) -> Dict[str, Any]:
@@ -106,20 +99,6 @@ class EditorState:
         except updates.UpdateError as error:
             return {"ok": False, "error": str(error)}
 
-    def pick_folder(self, body: Dict[str, Any]) -> Dict[str, Any]:
-        """Open this computer's folder dialog (the page cannot read full paths itself)."""
-        import folder_picker
-
-        if not self.picker_lock.acquire(blocking=False):
-            return {"ok": False, "error": "A janela de pastas já está aberta."}
-        try:
-            initial = body.get("initial") if isinstance(body.get("initial"), str) else None
-            return {"ok": True, "path": folder_picker.pick_folder(initial)}
-        except folder_picker.PickerError as error:
-            return {"ok": False, "error": str(error)}
-        finally:
-            self.picker_lock.release()
-
     def apply_update(self) -> Dict[str, Any]:
         """Replace the installed skill's outdated files with GitHub's, each checked by hash first."""
         import updates
@@ -134,7 +113,9 @@ class EditorState:
         try:
             store = Automations(home)
             return {"ok": True, "automations": store.listed(), "running": automation_service.running(home),
-                    "projectPaths": store.config().get("projects", {})}
+                    "agents": [{key: agent[key] for key in ("id", "name", "provider", "project", "workspace", "workspace_name")}
+                               for agent in store.agents.listed() if not agent["trashed"]],
+                    "workflows": store.agents.scheduled_workflows(), "projectPaths": store.config().get("projects", {})}
         except (OSError, ValueError, AutomationError, sqlite3.Error) as error:
             return {"ok": False, "error": str(error)}
 
@@ -164,6 +145,8 @@ class EditorState:
                 store.request_run(str(automation_id))
             elif action == "runs":
                 return {"ok": True, "runs": store.runs(str(automation_id), 30)}
+            elif action == "notices":
+                return {"ok": True, "runs": store.notices()}
             else:
                 raise AutomationError("Ação desconhecida.")
         except (OSError, ValueError, KeyError, TypeError, AutomationError, sqlite3.Error) as error:
@@ -197,19 +180,10 @@ class EditorState:
     def agent_usage(self) -> Dict[str, Any]:
         from agent_usage import snapshot
         try:
-            return {"ok": True, **snapshot(self.agent_usage_refresh.refresh(["codex", "claude"], cli_accounts=True))}
+            return {"ok": True, **snapshot(self.agent_usage_refresh.refresh(["codex", "claude", "agy"], cli_accounts=True))}
         except (OSError, orchestrate.PlanError) as error:
             return {"ok": False, "error": str(error)}
 
-    def order_accounts(self, provider: Any, names: Any) -> Dict[str, Any]:
-        if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
-            return {"ok": False, "error": "names must be a list of account names"}
-        try:
-            with self.account_lock:
-                orchestrate.order_accounts(self.policy_path, provider, names)
-        except orchestrate.PlanError as error:
-            return {"ok": False, "error": str(error)}
-        return self.accounts()
 
 def make_handler(state: EditorState, port: int):
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
@@ -242,18 +216,11 @@ def make_handler(state: EditorState, port: int):
 
         def do_GET(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
-            if path in ("/", "/index.html"):
-                if self._guard(api=False):
-                    self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
-                return
             if not self._guard(api=True):
                 return
             try:
                 if path == "/api/models":
                     self._json(200, state.models())
-                elif path == "/api/app-preferences":
-                    from app_preferences import preferences
-                    self._json(200, preferences())
                 elif path == "/api/clis":
                     self._json(200, state.clis())
                 elif path == "/api/automations":
@@ -268,8 +235,6 @@ def make_handler(state: EditorState, port: int):
                     self._json(200, state.agent_usage())
                 elif path == "/api/integrations/context7":
                     self._json(200, context7_integration.status())
-                elif path == "/api/integrations/rtk":
-                    self._json(200, rtk_integration.status())
                 elif path == "/api/components":
                     self._json(200, opus_components.status())
                 elif path == "/api/ping":
@@ -284,9 +249,9 @@ def make_handler(state: EditorState, port: int):
             if not self._guard(api=True):
                 return
             path = self.path.split("?", 1)[0]
-            if path not in ("/api/accounts/order", "/api/accounts/manage", "/api/library",
-                            "/api/automations", "/api/updates", "/api/pick-folder", "/api/integrations/context7", "/api/integrations/rtk",
-                            "/api/components", "/api/agent-workspace", "/api/agent-device", "/api/app-preferences"):
+            if path not in ("/api/accounts/manage", "/api/opus-account", "/api/library", "/api/automations", "/api/updates",
+                            "/api/integrations/context7", "/api/components",
+                            "/api/agent-workspace"):
                 self._json(404, {"error": "not found"})
                 return
             try:
@@ -302,24 +267,14 @@ def make_handler(state: EditorState, port: int):
             except ValueError:
                 body = None
             body = body if isinstance(body, dict) else {}
-            if path == "/api/app-preferences":
-                if self.headers.get_content_type() != "application/json":
-                    self._json(415, {"ok": False, "error": "application/json required"})
-                    return
-                from app_preferences import preferences
-                try:
-                    self._json(200, preferences(body))
-                except (OSError, ValueError) as error:
-                    self._json(400, {"ok": False, "error": str(error)})
-                return
-            if path in ("/api/agent-workspace", "/api/agent-device"):
+            if path == "/api/agent-workspace":
                 if self.headers.get_content_type() != "application/json":
                     self._json(415, {"ok": False, "error": "application/json required"})
                     return
                 try:
-                    self._json(200, state.agent_action(path, body))
+                    self._json(200, state.agent_action(body))
                 except (OSError, ValueError, sqlite3.Error):
-                    self._json(503, {"ok": False, "error": "O Opus Agent não conseguiu abrir os dados locais."})
+                    self._json(503, {"ok": False, "error": "O Alvis não conseguiu abrir os dados locais."})
                 return
             if path == "/api/automations":
                 if self.headers.get_content_type() != "application/json":
@@ -338,20 +293,14 @@ def make_handler(state: EditorState, port: int):
                     self._json(415, {"ok": False, "error": "application/json required"})
                     return
                 with state.integration_lock:
-                    self._json(200, context7_integration.configure(body.get("client")))
+                    if body.get("action") == "default":
+                        marker = Path(state.policy_path).parent / "context7-default.json"
+                        self._json(200, context7_integration.configure_default(marker))
+                    else:
+                        self._json(200, context7_integration.configure(body.get("client")))
                 return
-            if path == "/api/integrations/rtk":
-                if self.headers.get_content_type() != "application/json":
-                    self._json(415, {"ok": False, "error": "application/json required"})
-                    return
                 with state.integration_lock:
                     self._json(200, rtk_integration.change(body.get("client"), body.get("action")))
-                return
-            if path == "/api/pick-folder":
-                if self.headers.get_content_type() != "application/json":
-                    self._json(415, {"ok": False, "error": "application/json required"})
-                    return
-                self._json(200, state.pick_folder(body))
                 return
             if path == "/api/updates":
                 if self.headers.get_content_type() != "application/json":
@@ -365,11 +314,14 @@ def make_handler(state: EditorState, port: int):
                     return
                 self._json(200, state.library_action(body))
                 return
+            if path == "/api/opus-account":
+                if self.headers.get_content_type() != "application/json":
+                    self._json(415, {"ok": False, "error": "application/json required"})
+                    return
+                self._json(200, state.opus_account.action(body))
+                return
             if path == '/api/accounts/manage':
                 self._json(200, state.account_manager.action(body))
-                return
-            if path == "/api/accounts/order":
-                self._json(200, state.order_accounts(body.get("provider"), body.get("names")))
                 return
 
     return Handler
@@ -389,10 +341,11 @@ def serve(policy_path: Path, port: int, token: str) -> None:
             if state.workspace is not None:
                 try:
                     state.workspace.sync_conversations()
+                    state.workspace.tend_spaces()
                     active_chat = state.workspace.has_pending()
                 except (OSError, ValueError, sqlite3.Error) as error:
                     print(str(error), file=sys.stderr, flush=True)
-            if idle > limit and not active_chat and not any(
+            if idle > limit and not active_chat and not state.opus_account.busy() and not any(
                     job['state'] == 'pending' for job in state.account_manager.jobs.values()):
                 server.shutdown()
                 return
@@ -402,6 +355,8 @@ def serve(policy_path: Path, port: int, token: str) -> None:
             try:
                 if stop_legacy_server(task_store_home(policy_path)):
                     automation_service.start(policy_path)
+                elif automation_service.outdated(task_store_home(policy_path)):
+                    automation_service.restart(policy_path)
             except (OSError, AutomationError, sqlite3.Error) as error:
                 print(str(error), file=sys.stderr, flush=True)
 
@@ -411,11 +366,12 @@ def serve(policy_path: Path, port: int, token: str) -> None:
         server.serve_forever()
     finally:
         state.account_manager.close()
+        state.opus_account.close()
 
 
 SANDBOX_BLOCKED = (
-    "O sandbox de quem rodou o comando bloqueou o servidor local do editor (127.0.0.1). "
-    "Abra o app Opus Agent fora do chat (Launchpad, Spotlight, menu Iniciar ou de aplicativos), "
+    "O sandbox de quem rodou o comando bloqueou o serviço local do Alvis (127.0.0.1). "
+    "Abra o app Alvis fora do chat (menu Iniciar), "
     "ou rode o comando fora do sandbox."
 )
 CODEX_SANDBOX_HINT = (
@@ -442,13 +398,18 @@ def sandbox_message() -> str:
     return SANDBOX_BLOCKED + (CODEX_SANDBOX_HINT if codex else "")
 
 
-def launch(policy_path: Path, open_browser: bool) -> Dict[str, Any]:
-    """Start the server as a detached process, wait until it answers, and open the page."""
+def launch(policy_path: Path, open_app: bool) -> Dict[str, Any]:
+    """Start the server as a detached process, wait until it answers, and open the app."""
     import os
     import secrets
     import socket
     import subprocess
+    from desktop_editor import open_editor, open_setup_app, supported
 
+    if open_app and not supported():
+        raise SystemExit("Este comando abre o aplicativo do Windows. No Mac, abra o Alvis pela pasta Aplicativos.")
+    if open_app and open_setup_app(policy_path):
+        return {"opened": True}
     token = secrets.token_urlsafe(24)
     log_path = policy_path.parent / "editor-server.log"
     try:
@@ -472,7 +433,7 @@ def launch(policy_path: Path, open_browser: bool) -> Dict[str, Any]:
         return SystemExit("the editor server did not start" + (": " + " | ".join(tail) if tail else ""))
 
     if os.name == "nt":
-        options["creationflags"] = 0x00000008 | 0x00000200 | 0x08000000  # detached, new group, no window
+        options["creationflags"] = orchestrate.BACKGROUND_FLAGS
     else:
         options["start_new_session"] = True
     def start_server() -> Tuple[int, Any]:
@@ -513,18 +474,15 @@ def launch(policy_path: Path, open_browser: bool) -> Dict[str, Any]:
         if log is not None:
             log.close()  # the server keeps its own copy of the handle
     url = f"http://127.0.0.1:{port}/#token={token}"
-    opened = False
-    if open_browser:
-        from desktop_editor import open_editor
-        opened = open_editor(url, policy_path) or webbrowser.open(url)
-    return {"url": url, "pid": process.pid, "opened": bool(opened)}
+    opened = open_app and open_editor(url, policy_path)
+    return {"url": url, "pid": process.pid, "opened": opened}
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Serve the Opus Agent app on 127.0.0.1")
+    parser = argparse.ArgumentParser(description="Run the local service of the Alvis app on 127.0.0.1")
     parser.add_argument("--policy", type=Path)
     parser.add_argument("--launch", action="store_true", help="start a detached server and print its URL")
-    parser.add_argument("--no-open", action="store_true", help="with --launch, do not open a browser")
+    parser.add_argument("--no-open", action="store_true", help="with --launch, do not open the app")
     parser.add_argument("--port", type=int)
     parser.add_argument("--token")
     args = parser.parse_args()

@@ -1,0 +1,16 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+base="$HOME/.local/share/alvis-vps"
+export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:/usr/bin:/bin"
+if [[ -s "$base/bin-path" ]]; then PATH="$(cat "$base/bin-path"):$PATH"; fi
+export PYTHONUTF8=1 PYTHONUNBUFFERED=1
+unset PYTHONPATH PYTHONHOME OPUS_MOBILE_SCRIPTS
+case "${1:-}" in
+  start|stop|restart|status) exec systemctl --user --no-pager "$1" alvis-vps.service ;;
+  logs) exec journalctl --user -u alvis-vps.service -n 60 --no-pager ;;
+  revoke|logout) systemctl --user disable --now alvis-vps.service ;;
+  setup|doctor|serve) ;;
+  *) echo 'Uso: alvis-vps setup | doctor | start | stop | restart | status | logs | revoke | logout'; exit 1 ;;
+esac
+exec "$base/current/venv/bin/python" "$base/current/mobile/vps.py" "$1"

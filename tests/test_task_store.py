@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "skills/coding/scripts" if (ROOT / "skills/coding/scripts").is_dir() else ROOT / "coding/scripts"
@@ -15,6 +16,7 @@ try:
     from chat_memory import ChatMemory
 except ComponentError:
     ChatMemory = None
+import remote_jobs
 from remote_jobs import RemoteError, RemoteJobs
 
 
@@ -97,6 +99,16 @@ class TaskStoreTest(unittest.TestCase):
                 return state
             time.sleep(.02)
         self.fail("Fake task did not finish")
+
+    def test_answer_that_arrives_during_the_check_is_not_an_interruption(self):
+        task = self.jobs.start("project", "codex", "Review", "race")
+        self.jobs.processes[task["id"]].wait(timeout=10)
+        read, stale = remote_jobs.runner.read_optional_json, [None, None]
+        with mock.patch.object(remote_jobs.runner, "read_optional_json",
+                               side_effect=lambda path: stale.pop() if stale else read(path)):
+            self.jobs.refresh()
+        self.assertEqual(stale, [])
+        self.assertEqual(self.settled_locally(task["id"]), "succeeded")
 
     def test_local_folder_runs_outside_the_workspace_project_list(self):
         folder = self.root / "automation-folder"

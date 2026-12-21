@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Alvis</string>
+    <key>CFBundleDisplayName</key><string>Alvis</string>
+    <key>CFBundleIdentifier</key><string>app.alvis.desktop</string>
+    <key>CFBundleVersion</key><string>@VERSION@</string>
+    <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+    <key>CFBundleExecutable</key><string>Alvis</string>
+    <key>CFBundleIconFile</key><string>Alvis.icns</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleDevelopmentRegion</key><string>pt-BR</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSDocumentsFolderUsageDescription</key><string>As anotações e os projetos que você escolher ficam em Documentos.</string>
+    <key>NSDesktopFolderUsageDescription</key><string>Os agentes usam os projetos que você escolher na Mesa.</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>Você pode anexar arquivos da pasta Transferências.</string>
+</dict>
+</plist>

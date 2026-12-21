@@ -35,11 +35,11 @@ def stop_legacy_server(home):
         return False
     result = call("POST", "/_stop")
     if not isinstance(result, dict) or result.get("stopped") is not True:
-        raise OSError("O serviço antigo do Coding Opus não encerrou.")
+        raise OSError("O serviço antigo do Alvis não encerrou.")
     deadline = time.monotonic() + 4
     while is_legacy():
         if time.monotonic() >= deadline:
-            raise OSError("O serviço antigo do Coding Opus ainda está em execução.")
+            raise OSError("O serviço antigo do Alvis ainda está em execução.")
         time.sleep(.1)
     return True
 

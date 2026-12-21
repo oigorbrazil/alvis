@@ -1,0 +1,9 @@
+{
+  "atualizar": "dia",
+  "fontes": {
+    "selic": "https://api.bcb.gov.br/dados/serie/bcdata.sgs.432/dados?formato=json&dataInicial={hoje-365:dd/mm/aaaa}&dataFinal={hoje:dd/mm/aaaa}",
+    "ipca": "https://api.bcb.gov.br/dados/serie/bcdata.sgs.13522/dados?formato=json&dataInicial={hoje-730:dd/mm/aaaa}&dataFinal={hoje:dd/mm/aaaa}",
+    "dolar": "https://api.bcb.gov.br/dados/serie/bcdata.sgs.1/dados?formato=json&dataInicial={hoje-365:dd/mm/aaaa}&dataFinal={hoje:dd/mm/aaaa}",
+    "desemprego": "https://api.bcb.gov.br/dados/serie/bcdata.sgs.24369/dados?formato=json&dataInicial={hoje-730:dd/mm/aaaa}&dataFinal={hoje:dd/mm/aaaa}"
+  }
+}

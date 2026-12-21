@@ -433,6 +433,38 @@ class InvocationTest(unittest.TestCase):
         with self.assertRaisesRegex(orchestrate.PlanError, "allowedTools"):
             self.build("claude", allowCommands=["python"])
 
+    def test_the_app_decides_whether_the_assistant_searches_the_internet(self):
+        self.HELP = InvocationTest.HELP + " --allowedTools --mcp-config"
+        path = Path(tempfile.mkdtemp(prefix="runtime-test-")) / "runtime.json"
+        self.addCleanup(remove_tree, path.parent)
+        for web, allowed, denied in (("live", True, False), ("off", False, True), (None, False, False)):
+            path.write_text(json.dumps({"web": web} if web else {}), encoding="utf-8")
+            with mock.patch.dict(os.environ, {"OPUS_AGENT_RUNTIME": str(path)}):
+                args = self.build("claude", mode="read-only")
+            rules = args[args.index("--allowedTools") + 1:args.index("--allowedTools") + 6] if "--allowedTools" in args else []
+            self.assertEqual("WebSearch" in rules, allowed, args)
+            self.assertEqual("WebSearch" in args[args.index("--disallowedTools") + 1], denied, args)
+
+    def test_the_size_of_the_automatic_summary_reaches_claude(self):
+        path = Path(tempfile.mkdtemp(prefix="runtime-test-")) / "runtime.json"
+        self.addCleanup(remove_tree, path.parent)
+        for supported, size in ((True, 200000), (True, None), (False, 200000)):
+            self.HELP = InvocationTest.HELP + (" --autocompact" if supported else "")
+            path.write_text(json.dumps({"compact": size} if size else {}), encoding="utf-8")
+            with mock.patch.dict(os.environ, {"OPUS_AGENT_RUNTIME": str(path)}):
+                args = self.build("claude", mode="read-only")
+            self.assertEqual(args[args.index("--autocompact") + 1] if "--autocompact" in args else None, "200000" if supported and size else None)
+
+    def test_codex_lets_the_tools_of_the_app_through(self):
+        # Codex refuses them all otherwise: "requires approval, but approval policy is never".
+        self.HELP = InvocationTest.HELP + " app-server"
+        path = Path(tempfile.mkdtemp(prefix="runtime-test-")) / "runtime.json"
+        self.addCleanup(remove_tree, path.parent)
+        path.write_text("{}", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"OPUS_AGENT_RUNTIME": str(path), "OPUS_AGENT_MANAGED_CONVERSATION": "1"}):
+            args = self.build("codex", mode="read-only")
+        self.assertIn('mcp_servers.opus.default_tools_approval_mode="approve"', args)
+
     def test_allow_commands_are_plain_prefixes_for_writers(self):
         check = orchestrate.validate_allow_commands
         self.assertEqual(check(["python  -m pytest", "python -m pytest", "npm test"], "w", "write"),
@@ -637,18 +669,18 @@ class GuardTest(Fixtures):
     def test_a_mode_stays_on_for_the_project_and_reminds_every_prompt(self):
         repo = self.make_repo()
         (repo / "src").mkdir()
-        self.assertIn("Coding Opus economy mode", self.hook(repo))
+        self.assertIn("Alvis economy mode", self.hook(repo))
         code, out, err = self.call("mode", "on", "--cwd", repo / "src", "--care", "careful", "--rule", "a partir de agora preciso ir com cuidado")
         self.assertEqual(code, 0, err)
         self.assertEqual(Path(json.loads(out)["scope"]), repo.resolve())
         self.call("mode", "on", "--cwd", repo, "--goal", "save")
 
         reminder = self.hook(repo / "src")
-        self.assertIn("Coding Opus orchestration is on for this project", reminder)
+        self.assertIn("Alvis orchestration is on for this project", reminder)
         self.assertIn("Goal: save", reminder)
         self.assertIn("Careful: read before writing", reminder)
         self.assertIn("User rules: a partir de agora preciso ir com cuidado.", reminder)
-        self.assertIn("Coding Opus economy mode", self.hook(self.root))
+        self.assertIn("Alvis economy mode", self.hook(self.root))
         with mock.patch.object(sys, "stdin", io.StringIO("not json")):
             self.assertEqual(self.call("hook")[:2], (0, ""))
 

@@ -1,18 +1,22 @@
-"""Persistent remote requests executed through the existing Coding Opus runner."""
+"""Persistent remote requests executed through the existing Alvis runner."""
 
 from contextlib import contextmanager
 import datetime as dt
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 import sys
 import threading
 import uuid
 
+from agent_steps import safe
 import orchestrate as runner
 from opus_components import ComponentError
+from ready_task import ReadyTasks, ready_key
+import ready_task
 import workspace_playbook as execution
 
 
@@ -33,6 +37,21 @@ class RemoteError(Exception):
     pass
 
 
+def provider_error(error, log):
+    """An exit code says nothing to a person: prefer the last thing the provider wrote about the failure."""
+    if not str(error or "").startswith("worker exited with status"):
+        return error
+    lines = [re.sub(r"\x1b\[[0-9;]*m", "", line).strip() for line in (execution.read_tail(log, 4000) or "").splitlines()]
+    last = next((line for line in reversed(lines) if line), "")
+    if not last or re.match(r"\d{4}-\d\d-\d\dT", last):  # only a line of the provider's own log
+        return "O provedor encerrou sem explicar o motivo. Tente de novo."
+    return safe(last)[:600]
+
+
+class ProjectBusy(RemoteError):
+    """Nothing is wrong with the request: it only has to wait for its turn."""
+
+
 def task_store_home(policy=None):
     # Keep the original directory so updates retain schedules, job history and project aliases.
     return (policy or runner.default_policy_path()).resolve().parent / "remote-control"
@@ -46,7 +65,7 @@ def decode_options(task):
     return json.loads(task.get('options') or '{}')
 
 
-class RemoteJobs:
+class RemoteJobs(ReadyTasks):
     def __init__(self, config, launch=None):
         self.config = config
         self.home = Path(config["state_dir"])
@@ -55,6 +74,9 @@ class RemoteJobs:
         self.lock = threading.RLock()
         self.processes = {}
         self.launch = launch or self.launch_runner
+        self.initialize()
+
+    def initialize(self):
         with self.db() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS sessions (
@@ -177,11 +199,11 @@ class RemoteJobs:
         return path.resolve()
 
     def start(self, project, agent, prompt, request_id, mode='read-only', model=None, session_id=None, *,
-              playbook=None, isolate=False, account=None, _inherit=None, folder=None, intent=None, runtime=None):
+              playbook=None, isolate=False, account=None, _inherit=None, folder=None, intent=None, runtime=None, effort=None):
         """`folder` is only for local callers (automations): the panel and the phone always pass a project key,
         and their later actions on that session still go through the project list, so they cannot reach it."""
-        if agent not in ("claude", "codex"):
-            raise RemoteError("Escolha claude ou codex")
+        if agent not in ("claude", "codex", "agy"):
+            raise RemoteError("Escolha claude, codex ou agy")
         if mode not in ("read-only", "write"):
             raise RemoteError("Modo inválido")
         if mode == "write" and folder is None and not self.config.get("allow_write", False):
@@ -235,10 +257,13 @@ class RemoteJobs:
                                                             for key, value in options.items())):
                         raise RemoteError("request_id já pertence a outro pedido")
                     return self.task_snapshot(dict(existing), owner)
+                # Conversations may read a folder side by side; a change always has it alone. Automations run one by one.
                 if db.execute("""SELECT 1 FROM tasks t JOIN sessions s ON s.id=t.session_id
                     WHERE (s.project_path=? OR (s.project_path IS NULL AND s.project=?))
-                      AND t.state IN ('starting','running','stopping','needs_input')""", (str(path), project)).fetchone():
-                    raise RemoteError("Este projeto tem uma tarefa em andamento. Aguarde ou interrompa antes de enviar outra.")
+                      AND t.state IN ('starting','running','stopping','needs_input')
+                      AND (? OR s.mode<>'read-only')""",
+                              (str(path), project, not app_workspace or mode != 'read-only')).fetchone():
+                    raise ProjectBusy("Este projeto tem uma tarefa em andamento. Aguarde ou interrompa antes de enviar outra.")
                 if session_id:
                     session = self.own_session(db, session_id, project, folder is not None)
                     if any(session[key] != value for key, value in
@@ -258,7 +283,11 @@ class RemoteJobs:
                         VALUES(?,?,?,?,?,?,?,?,?,?,?)''', (session_id, project, agent, mode, model, now(), str(path),
                         session['worktree'], session['branch'], session['base_commit'], account))
                 cwd = self.workspace_path(path, session)
-                task_id = uuid.uuid4().hex
+                task_id = opened = None
+                if app_workspace and not (playbook or isolate or folder or _inherit):
+                    task_id, opened = self.take_ready(ready_key(project, agent, mode, model or "", session.get("native_id"),
+                                                                account, effort or "", runtime))
+                task_id = task_id or uuid.uuid4().hex
                 stamp = now()
                 db.execute('INSERT INTO tasks(id,session_id,request_id,prompt,state,created,updated,options) VALUES(?,?,?,?,?,?,?,?)',
                            (task_id, session_id, request_id, prompt, 'starting', stamp, stamp, json.dumps(options)))
@@ -266,30 +295,15 @@ class RemoteJobs:
             folder = self.task_folder(task_id)
             try:
                 folder.mkdir(parents=True, exist_ok=True)
-                local = self.config.get('local_accounts', False)
-                effective_account = session.get('account') or account or execution.policy_account(self.policy_path, agent, local)
-                worker = {'id': 'remote', 'provider': agent, 'mode': mode, 'cwd': str(cwd), 'task': prompt,
-                          'timeoutSeconds': self.config.get('timeout_seconds', 1200)}
-                if self.config.get("agent_workspace"):
-                    worker["tier"] = "standard"
-                    if runtime:
-                        worker['opusRuntime'] = runtime
-                if session.get('native_id'):
-                    worker['resume'] = session['native_id']
-                if effective_account:
-                    worker['account'] = effective_account
-                if model:
-                    worker['model'] = model
-                if isolate and not session.get('worktree') and not book:
-                    worker.update(isolate=True, branch='codex/opus-' + task_id[:16])
-                plan = {'version': 1, 'strategy': 'economy', 'maxConcurrent': 1, 'workers': [worker],
-                        'budget': {'maxCalls': 1, 'maxWallSeconds': worker['timeoutSeconds']}}
+                plan = self.task_plan(task_id, session, agent, mode, cwd, prompt, model=model, effort=effort, account=account,
+                                      runtime=runtime, isolate=isolate and not session.get('worktree') and not book)
+                worker = plan['workers'][0]
                 runner.atomic_write_json(folder / 'plan.json', plan)
                 if book:
                     runner.atomic_write_json(folder / execution.REQUEST, {
                         'project_path': str(path), 'policy_path': str(self.policy_path), 'book': book, 'playbook': playbook,
-                        'agent': agent, 'mode': mode, 'model': model, 'account': effective_account, 'prompt': prompt,
-                        'local_accounts': local, 'isolate': isolate, 'timeout_seconds': worker['timeoutSeconds'],
+                        'agent': agent, 'mode': mode, 'model': model, 'account': worker.get('account'), 'prompt': prompt,
+                        'local_accounts': self.config.get('local_accounts', False), 'isolate': isolate, 'timeout_seconds': worker['timeoutSeconds'],
                         **{key: session.get(key) for key in ('worktree', 'branch', 'base_commit')},
                     })
                 elif worker.get('branch'):
@@ -305,12 +319,31 @@ class RemoteJobs:
                 else:
                     with self.db() as db:
                         db.execute("UPDATE tasks SET memory_saved=1 WHERE id=?", (task_id,))
-                self.launch_task(folder, task_id)
+                self.launch_task(folder, task_id, opened, prompt)
             except Exception as error:
                 with self.db() as db:
                     db.execute("UPDATE tasks SET state='failed',error=?,failure_kind='launch_error',updated=? WHERE id=?",
                                (str(error)[:1500], now(), task_id))
             return self.get_task(task_id, local=folder is not None)
+
+    def task_plan(self, task_id, session, agent, mode, cwd, prompt, *, model, effort, account, runtime, isolate=False):
+        worker = {'id': 'remote', 'provider': agent, 'mode': mode, 'cwd': str(cwd), 'task': prompt,
+                  'timeoutSeconds': self.config.get('timeout_seconds', 1200)}
+        account = session.get('account') or account or execution.policy_account(
+            self.policy_path, agent, self.config.get('local_accounts', False))
+        if agent not in runner.ACCOUNT_PROVIDERS:
+            account = None  # Antigravity and the others have one sign-in of their own: no saved accounts to pick.
+        if self.config.get("agent_workspace"):
+            worker["tier"] = "standard"
+            if runtime:
+                worker['opusRuntime'] = runtime
+        for key, value in (('resume', session.get('native_id')), ('account', account), ('model', model), ('effort', effort)):
+            if value:
+                worker[key] = value
+        if isolate:
+            worker.update(isolate=True, branch='codex/opus-' + task_id[:16])
+        return {'version': 1, 'strategy': 'economy', 'maxConcurrent': 1, 'workers': [worker],
+                'budget': {'maxCalls': 1, 'maxWallSeconds': worker['timeoutSeconds']}}
 
     def own_session(self, db, session_id, project, local):
         """A local caller reaches only sessions of the same local folder; everyone else goes through the list."""
@@ -342,14 +375,16 @@ class RemoteJobs:
             raise RemoteError('A worktree desta sessão não pertence mais a este repositório.')
         return candidate
 
-    def launch_task(self, folder, task_id):
-        process = self.launch(folder, task_id)
+    def launch_task(self, folder, task_id, opened=None, prompt=""):
+        if opened:
+            ready_task.hand_over(folder, prompt)
+        process = opened or self.launch(folder, task_id)
         self.processes[task_id] = process
         with self.db() as db:
             db.execute("UPDATE tasks SET state='running',pid=?,process_start=?,updated=? WHERE id=?",
                        (process.pid, runner.process_start_time(process.pid), now(), task_id))
 
-    def launch_runner(self, folder, task_id):
+    def launch_runner(self, folder, task_id, extra=None):
         if (folder / execution.REQUEST).is_file():
             raise RemoteError("Esta execução usa um playbook antigo. Crie uma automação de agente único.")
         script = Path(__file__).with_name("automation_task.py").resolve()
@@ -360,11 +395,11 @@ class RemoteJobs:
         env = execution.runner_environment(plan['workers'][0].get('account'))
         if self.config.get("agent_workspace"):
             env["OPUS_AGENT_MANAGED_CONVERSATION"] = "1"
+        env.update(extra or {})
         with (folder / "runner.log").open("wb") as log:
             return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                                     cwd=plan['workers'][0]['cwd'], env=env,
-                                    creationflags=(subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-                                                   | subprocess.CREATE_NO_WINDOW) if os.name == 'nt' else 0,
+                                    creationflags=runner.BACKGROUND_FLAGS,
                                     start_new_session=os.name != "nt")
 
     def project_path_from_plan(self, folder):
@@ -389,7 +424,7 @@ class RemoteJobs:
                     update['account'] = evidence.get('account')
                     self.settle(db, task, session, update, native_replaced=finished)
                 elif task['state'] in RUNNING and isinstance(outcome, dict) and outcome.get('finishedAt'):
-                    update = {'state': outcome['status'], 'error': outcome.get('error'),
+                    update = {'state': outcome['status'], 'error': provider_error(outcome.get('error'), folder / 'run/workers/remote/stderr.log'),
                               'result': execution.read_tail(folder / 'run/workers/remote/result.md', 20000),
                               'native_id': outcome.get('sessionId'), 'account': outcome.get('account'),
                               'worktree': outcome.get('worktree'), 'failureKind': outcome.get('failureKind')}
@@ -404,6 +439,9 @@ class RemoteJobs:
                         not task['process_start'] or runner.process_start_time(task['pid']) == task['process_start'])
                     if alive or (task['state'] == 'starting' and not task['pid'] and self.is_starting(task)):
                         continue
+                    if (runner.read_optional_json(folder / execution.PROGRESS) != progress or
+                            runner.read_optional_json(folder / 'run/workers/remote/outcome.json') != outcome):
+                        continue  # it finished after its files were read above; the next pass has the answer
                     error = execution.read_tail(folder / 'runner.log', 3000) or 'Execução encerrada sem resultado.'
                     self.settle(db, task, session, {'state': 'interrupted', 'error': error, 'failureKind': 'interrupted',
                                                     'worktree': (progress or {}).get('worktree'),
@@ -525,13 +563,18 @@ class RemoteJobs:
             row = self.load_session(db, session_id)
         return self.start(row["project"], row["agent"], prompt, request_id, row["mode"], row["model"], session_id)
 
-    def stop(self, task_id):
+    def stop(self, task_id, local=False):
+        """`local` is for the caller that started it with a local folder, like in `get_task`."""
         folder = self.task_folder(task_id)
         with self.lock:
             self.refresh()
             with self.db() as db:
                 db.execute('BEGIN IMMEDIATE')
-                task, session = self.load_task(db, task_id)
+                if local:
+                    task = dict(db.execute('SELECT * FROM tasks WHERE id=?', (task_id,)).fetchone())
+                    session = dict(db.execute('SELECT * FROM sessions WHERE id=?', (task['session_id'],)).fetchone())
+                else:
+                    task, session = self.load_task(db, task_id)
                 if task['state'] not in BUSY:
                     return self.task_snapshot(task, session)
                 folder.mkdir(exist_ok=True, parents=True)
@@ -550,7 +593,7 @@ class RemoteJobs:
                     runner.atomic_write_text(run_dir / runner.STOP_FILE, now())
                     if (run_dir / 'state.json').is_file():
                         runner.stop_payload(run_dir)
-            return self.get_task(task_id)
+            return self.get_task(task_id, local)
 
     def gate(self, task_id, passed, note='', gate_id=None):
         if not isinstance(passed, bool) or not isinstance(note, str) or len(note) > 4000:

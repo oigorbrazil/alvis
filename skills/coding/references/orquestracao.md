@@ -21,7 +21,7 @@ Carregue esta referência com `guide orquestracao`; outras fases saem de `guide 
 
 | Item | Onde |
 | --- | --- |
-| política, playbooks, preços, cota | `%USERPROFILE%\.coding-opus\coding-opus-*.json/yaml` (Windows) ou `~/.config/coding-opus/` |
+| política, playbooks, preços, cota | `%USERPROFILE%\.alvis\coding-opus-*.json/yaml` (Windows) ou `~/.config/coding-opus/` |
 | orquestrações | `orchestrations/` dentro dessa pasta |
 | worktrees dos workers | `.coding-opus/worktrees/` no repositório |
 | variáveis | `CODING_OPUS_POLICY`, `CODING_OPUS_PLAYBOOKS`, `CODING_OPUS_HOME`, `CODING_OPUS_PASSIVE`, `CODING_OPUS_WORKER`, `CODING_OPUS_SESSION` |
@@ -112,11 +112,11 @@ orquestração atual: a que `new` iniciou, `use` escolheu ou o último `run` gra
 | `report html`, "mostre o relatório" | `report --format html`, que grava `report.html` na pasta e abre; sem Python, preencha `assets/report.html` como em [manual.md](manual.md) |
 | `status` | `status`, e mostre a saída como está |
 | `contas`, `account list` | `account list`; mostre, por provedor, as contas na ordem de uso, se cada uma está logada e a cota dela |
-| `account add <codex\|claude> <nome>` | cria uma conta própria do Coding Opus e abre o login no terminal do usuário. O usuário faz o login |
+| `account add <codex\|claude> <nome>` | cria uma conta própria do Alvis e abre o login no terminal do usuário. O usuário faz o login |
 | `account order <provedor> <nomes...>`, `account remove <provedor> <nome>` | mudar a ordem de uso (inclua `default` para a conta própria do CLI) ou tirar uma conta; `--delete-home` apaga a pasta e o login só com o ok do usuário |
 | `usage` | `usage`; `--refresh-subscriptions` atualiza a cota de Codex e Claude sem enviar pedido a um modelo. `--refresh-agy` lê a do Antigravity. Mostre janelas, resets e idade |
 | `models` | `models`; mostre preços, ranks e idade dos preços |
-| `editor`, "mostre os playbooks" | `editor`, que abre o editor de playbooks (código em `editor/` na raiz do repositório) num servidor local em 127.0.0.1; o botão Salvar grava a cópia do usuário. A seção Contas da lateral mostra as contas de cada provedor, com origem e cota, e muda a ordem de uso. Sem Python, edite o YAML como em [manual.md](manual.md) |
+| `editor` | `editor`, que abre o aplicativo Alvis no Windows. Para editar os playbooks, altere o YAML como em [manual.md](manual.md) |
 | `list` | `list`; `use <pasta>` torna uma delas a atual de novo |
 | `stop` | `stop` e depois `status` quando as ondas terminarem |
 | `clean [--older-than DIAS] [--yes]` | prévia das pastas concluídas com mais de 14 dias; apague só com `--yes` |
@@ -180,7 +180,7 @@ de tempo, gasto ou cota vencer, inclusive em turnos longos de ferramenta.
   explicitamente aqui.
 - `CODING_OPUS_PASSIVE=1` opta pelo modo passivo como padrão. `0` desliga o modo implícito.
   Modos explícitos continuam valendo.
-- Workers nunca recebem o contexto do hook. As regras globais do Coding Opus orientam o lead no
+- Workers nunca recebem o contexto do hook. As regras globais do Alvis orientam o lead no
   Codex e no Claude a avaliar uma unidade delegável antes de trabalho substancial. Sem o hook,
   consulte `mode show` e `usage` pelo runner.
 
@@ -354,8 +354,8 @@ em outro CLI, não espere o corte:
 1. Rode `lead-handoff --reason "<motivo>"`. Ele grava `LEAD-HANDOFF.md` na pasta da orquestração:
    ondas, unidades prontas e pendentes com diffs e worktrees, as últimas mudanças de plano, o
    playbook gêmeo e os próximos passos.
-2. Salve o mesmo arquivo na memória compartilhada (`chat_memory.py checkpoint --id <id> --file
-   <caminho>`) e diga ao usuário o caminho e o comando para retomar.
+2. Diga ao usuário o caminho e o comando para retomar. Se a conversa já estiver no arquivo de
+   conversas ativado, salve também um checkpoint (`chat_memory.py checkpoint --id <id> --file <caminho>`).
 3. O lead que retoma, em qualquer CLI, roda `use "<pasta>"`, lê o `LEAD-HANDOFF.md` e o `status`,
    e trata o arquivo como alegação: confere diffs e checks antes de seguir. Se for trocar de
    família, pergunta ao usuário como acima.

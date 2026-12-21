@@ -1,4 +1,4 @@
-"""Configure the optional Context7 MCP using the clients' native user settings."""
+"""Configure the Context7 MCP using the clients' native user settings. The app sets it up by default."""
 
 import json
 import os
@@ -107,4 +107,25 @@ def configure(client):
         state = client_setup(client)[0]
     if state != "configured":
         return {"ok": False, "error": "configure-error"}
+    return status()
+
+
+def configure_default(marker):
+    """Set Context7 up once per client. A client is settled when it has any Context7 setup; it is never redone,
+    so one the person removed stays removed. A missing client or Node is tried again on a later open."""
+    try:
+        settled = set(json.loads(Path(marker).read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        settled = set()
+    for client in CLIENTS:
+        if client in settled:
+            continue
+        state = client_setup(client)[0]
+        if state == "ready":
+            configure(client)
+            state = client_setup(client)[0]
+        if state in ("configured", "existing-config", "existing-disabled"):
+            settled.add(client)
+    Path(marker).parent.mkdir(parents=True, exist_ok=True)
+    Path(marker).write_text(json.dumps(sorted(settled)), encoding="utf-8")
     return status()

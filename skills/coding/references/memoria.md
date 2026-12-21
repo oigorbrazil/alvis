@@ -17,16 +17,16 @@ Caminhos como `scripts/brain.py` são relativos à raiz da skill.
 
 ## Configuração automática
 
-Não há passo de instalação. Com o plugin, o hook `UserPromptSubmit` configura a Coding Opus no
+Não há passo de instalação. Com o plugin, o hook `UserPromptSubmit` configura a Alvis no
 primeiro pedido depois de instalada: roda o equivalente a `brain.py install --no-desktop`, grava
-`setup.json` ao lado do estado da Coding Opus e avisa o modelo, que conta isso ao usuário em uma
+`setup.json` ao lado do estado da Alvis e avisa o modelo, que conta isso ao usuário em uma
 linha. Sem o plugin, a skill faz o mesmo no primeiro uso (veja o SKILL.md). Se as regras
 `coding-opus:inicio` já existem nas instruções globais, só o `setup.json` é gravado.
 `CODING_OPUS_AUTO_SETUP=0` desliga a configuração automática; o aplicativo continua sendo instalado
-na primeira abertura do editor.
+na primeira abertura com `/coding editor`, no Windows.
 
 Não há comando de instalação. Quando o usuário pedir para refazer a configuração, instalar o second
-brain ou registrar o MCP (por exemplo "refaça a configuração da Coding Opus"), siga os passos abaixo
+brain ou registrar o MCP (por exemplo "refaça a configuração da Alvis"), siga os passos abaixo
 com o script `brain.py install`. Não use o projeto atual, a pasta da skill, a home nem um diretório
 temporário como local do second brain. Os passos abaixo valem para ele.
 
@@ -49,19 +49,13 @@ temporário como local do second brain. Os passos abaixo valem para ele.
 6. Mostre o caminho, se a pasta foi criada ou reaproveitada, as pastas e os arquivos de regras
    tocados (a saída JSON do `install` traz tudo). Use `--dry-run` para prévia.
 
-No Windows, `brain.py install` instala o aplicativo do Coding Opus para o usuário e cria o atalho
-Coding Opus no menu Iniciar, sem pedir confirmação. O aplicativo abre ao concluir a primeira
+No Windows, `brain.py install` instala o aplicativo do Alvis para o usuário e cria o atalho
+Alvis no menu Iniciar, sem pedir confirmação. O aplicativo abre ao concluir a primeira
 instalação. Rode esse comando mesmo com o second brain já criado quando a tarefa for configurar
-a skill e o aplicativo. A primeira abertura do editor também instala o aplicativo se ele estiver
-ausente. Se a instalação falhar, mostre o erro do setup quando disponível. Ao abrir o editor,
-o navegador serve de alternativa.
+a skill e o aplicativo. A primeira abertura do aplicativo com `/coding editor` também instala o aplicativo se ele estiver
+ausente. Se a instalação falhar, mostre o erro do setup quando disponível.
 
-No macOS e no Linux, o mesmo `brain.py install` (e a primeira abertura do editor) cria um atalho:
-`~/Applications/Coding Opus.app` no Mac, ou `coding-opus.desktop` no menu de aplicativos do Linux
-(`~/.local/share/applications`). O atalho sobe o servidor do editor e mostra a página numa janela de
-app do Chrome, Edge, Chromium ou Brave (`--app`); sem um deles, abre no navegador padrão.
-`desktop_editor.py status` diz se o atalho existe e qual navegador será usado. Não há atalho numa
-sessão SSH nem num Linux sem `DISPLAY` ou `WAYLAND_DISPLAY`.
+No macOS e no Linux, o mesmo `brain.py install` configura só a memória. O aplicativo para macOS é instalado à parte.
 Use `--no-desktop` para pular a instalação do app durante a configuração da memória.
 
 Abra **Lembretes** no menu principal do editor. Use **Novo lembrete** para escolher o título e a
@@ -82,9 +76,8 @@ usuário quiser, ofereça mover as notas de lá para o second brain global.
 
 ## Consulta automática
 
-No editor da Opus, abra **Second Brain** para navegar pelas seções, buscar títulos, tags ou
-aliases, ler uma nota ou registrar uma nova. Abra **Memória** para consultar as conversas
-capturadas, agrupadas por projeto.
+No Alvis, abra **Cérebro** para navegar pelas seções, buscar títulos, tags ou
+aliases, ler uma nota ou registrar uma nova.
 
 Siga o bloco `coding-opus:inicio` das instruções globais antes de cada novo pedido substantivo,
 em qualquer projeto. Reutilize notas recentes em continuações e respeite pedidos para pular a
@@ -112,8 +105,9 @@ Frontmatter: `id` (YYYYMMDD-HHMM), `title`, `area`, `type` (nota, meeting, decis
 ou daily), `tags`, `status` (inbox, ativo ou arquivado), `created`, `updated`. Preserve o `id`.
 Não publique notas.
 
-## Memória de conversas
+## Arquivo de conversas
 
-`memory on` habilita a função de [chat-memory.md](chat-memory.md). Essa autorização permite
-capturar pedidos/respostas e checkpoints em `<second brain>/memory`. As regras das notas
-continuam valendo fora dessa pasta. Consulte conversas com `chat_memory.py find/read`.
+Conversas e checkpoints já guardados ficam em `<second brain>/memory`. Consulte-os com
+`chat_memory.py find`, `timeline` e `read`. Os chats não são gravados automaticamente. Para ativar
+checkpoints e importação, a pedido do usuário, siga [chat-memory.md](chat-memory.md). As regras
+das notas continuam valendo fora dessa pasta.

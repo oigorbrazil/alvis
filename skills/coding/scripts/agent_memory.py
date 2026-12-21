@@ -35,7 +35,7 @@ class AgentMemory:
         return rows
 
     def remember_decisions(self, db, chat, decisions):
-        if not chat['agent_id']:
+        if not chat['agent_id'] or not self.agent_options(db, chat['agent_id']).get('learn',True):
             return
         from agent_workspace import scrub_handoff
         for text in scrub_handoff(decisions).splitlines()[:20]:
@@ -54,6 +54,8 @@ class AgentMemory:
         operation = body.get('operation', 'list')
         if remote and operation not in ('list', 'search'):
             raise RemoteError('Edite as memórias no computador.')
+        if actor=='agent' and operation=='save' and not self.agent_options(db,agent).get('learn',True):
+            raise RemoteError('O aprendizado automático deste agente está desligado.')
         if operation in ('save', 'delete'):
             identity = field(body, 'id', 64, optional=True) or uuid.uuid4().hex
             old = db.execute('SELECT * FROM agent_memories WHERE id=? AND agent_id=?', (identity, agent)).fetchone()
@@ -100,7 +102,7 @@ class AgentMemory:
         with self.jobs.db() as jobs:
             for row in candidates:
                 response = self.context_result(jobs, row['task_id'])
-                text = scrub_handoff(row['prompt']) + '\n' + response
+                text = self.whole_request(db, row) + '\n' + response
                 score = len(tokens & words(text)) if tokens else 1
                 if score:
                     positions = [text.casefold().find(term) for term in tokens if term in text.casefold()]
@@ -121,16 +123,25 @@ class AgentMemory:
         turn = field(body, 'turn', 64)
         row = db.execute("""SELECT t.*,p.provider FROM turns t JOIN chats c ON c.id=t.chat_id
             JOIN profiles p ON p.id=t.profile_id JOIN folders f ON f.id=c.folder_id
-            WHERE t.id=? AND c.agent_id=? AND t.private=0 AND (?=0 OR f.remote=1)""", (turn, agent, remote)).fetchone()
+            WHERE t.id=? AND c.agent_id=? AND t.private=0 AND (?=0 OR f.remote=1)
+                AND c.id NOT IN (SELECT id FROM trash)""", (turn, agent, remote)).fetchone()
         if not row:
             raise RemoteError('Mensagem indisponível neste agente.')
         offset = body.get('offset', 0)
         if type(offset) is not int or not 0 <= offset <= 1000000:
             raise RemoteError('Página inválida.')
         with self.jobs.db() as jobs:
-            text = scrub_handoff(row['prompt']) + '\n\n' + self.context_result(jobs, row['task_id'])
+            text = self.whole_request(db, row) + '\n\n' + self.context_result(jobs, row['task_id'])
         return {'id': turn, 'text': text[offset:offset + 12000],
                 'nextOffset': offset + 12000 if len(text) > offset + 12000 else None}
+
+    @staticmethod
+    def whole_request(db, row, limit=None):
+        """What the person asked, and what they added while the agent worked."""
+        from agent_workspace import scrub_handoff
+        added = db.execute("SELECT payload FROM deliveries WHERE task=? AND state='steered' ORDER BY position", (row['task_id'],))
+        return scrub_handoff(row['prompt'])[:limit] + ''.join(
+            '\n\nDurante o trabalho: ' + scrub_handoff(json.loads(item['payload'])['prompt'])[:limit] for item in added)
 
     def context_summary(self, db, agent, remote=False):
         from agent_workspace import scrub_handoff
@@ -143,7 +154,7 @@ class AgentMemory:
         rows = list(self.context_rows(db, agent, remote).fetchmany(3))
         with self.jobs.db() as jobs:
             for row in rows:
-                parts.append('## Pedido recente\n' + scrub_handoff(row['prompt'])[:650])
+                parts.append('## Pedido recente\n' + self.whole_request(db, row, 650))
                 checkpoint = db.execute('SELECT data FROM checkpoints WHERE chat_id=?', (row['chat'],)).fetchone()
                 if checkpoint:
                     values = json.loads(checkpoint['data'])

@@ -80,7 +80,7 @@ class RuntimeTest(unittest.TestCase):
         result = self.call(script, "guide", "briefs")
         self.assertEqual(result.returncode, 0)
         self.assertIn("Brief from selected", result.stdout)
-        self.assertIn("Coding Opus 999", result.stdout)
+        self.assertIn("Alvis 999", result.stdout)
         missing = self.call(script, "guide", "providers")
         self.assertEqual(missing.returncode, 2)
         self.assertIn("cannot load guide", missing.stderr)

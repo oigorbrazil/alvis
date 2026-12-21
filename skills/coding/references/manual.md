@@ -52,7 +52,7 @@ Run these yourself, in one batch, and keep only the answers:
 | Worker CLIs | `<cli> --version` for `claude`, `codex`, `agy`, `kimi`, plus any other agent CLI on PATH |
 | Logged in | a one-word prompt on the cheap tier, only for a CLI you plan to use; an auth error means "log in first" |
 | Git | `git rev-parse --show-toplevel` and `git status --porcelain`; worktrees need a repository |
-| Saved setup | the playbooks copy, `coding-opus-playbooks.yaml` in `%USERPROFILE%\.coding-opus\` on Windows or `~/.config/coding/` elsewhere; otherwise `playbooks.yaml` in this skill |
+| Saved setup | the playbooks copy, `coding-opus-playbooks.yaml` in `%USERPROFILE%\.alvis\` on Windows or `~/.config/coding/` elsewhere; otherwise `playbooks.yaml` in this skill |
 | Routes | for 9router or another gateway, read its config or environment; never start or change it |
 
 Read only the playbooks file's active `profile`, provider order, `pickOrder` and playbook summaries
@@ -72,7 +72,7 @@ fresh as its last worker event; Codex is freshly read. Keep each provider/window
 (>= `quota.stopAt`), `stale` (>30 minutes) and `reset` in `coding-opus-usage.json` next to the policy.
 Missing or stale data is unknown; say when stale. With no Claude worker event in the last 30
 minutes, a one-line Haiku call with `--output-format stream-json --verbose` prints a fresh one.
-Antigravity and Kimi still need Coding Opus or the user; ask the user for other providers' readings.
+Antigravity and Kimi still need Alvis or the user; ask the user for other providers' readings.
 
 Use those readings exactly as the skill's "Watch the quota" section says: move unpinned low
 providers to the next capable provider at the same tier, and apply `quota.whenSpare` only when
@@ -181,7 +181,7 @@ only where the CLI reported it; never turn the price table or a preview estimate
 
 When the user wants the report as a page, write `<folder>/report.json` with what you counted and
 copy `assets/report.html` to `<folder>/report.html` with its line `__REPORT_JSON__` replaced by
-that JSON, through the shell as for the editor (`sed -e '/__REPORT_JSON__/{r report.json' -e 'd}'`).
+that JSON through the shell (`sed -e '/__REPORT_JSON__/{r report.json' -e 'd}'`).
 Write any `</` in it as `<\/`. The page computes totals and the split per provider, so each worker
 needs only what you know; use `null` for anything its CLI did not report:
 
@@ -203,11 +203,9 @@ needs only what you know; use `null` for anything its CLI did not report:
 - No automatic `dry-run`: estimate prompt tokens as task characters divided by four. A dollar
   estimate may use verified prices only; label it a list-price estimate, never actual spend.
 - No `diagram.py`: draw the plan as a Mermaid flowchart when the user wants to see it.
-- No `editor`: the editor needs `scripts/editor_server.py` (Python). Without it, edit the user's
-  `coding-opus-playbooks.yaml` next to the policy directly (copy the bundled `playbooks.yaml` there
-  first if it does not exist) and keep its structure; the editor edits
-  the same file.
-  Open the page; a red line at the top names a YAML error.
+- No `editor`: the Alvis app for Windows needs `scripts/editor_server.py` (Python). To change
+  the playbooks, edit the user's `coding-opus-playbooks.yaml` next to the policy directly (copy the
+  bundled `playbooks.yaml` there first if it does not exist) and keep its structure.
 - No Windows `.cmd` shim handling: run the commands through your own shell, which handles the shim,
   and keep newlines and quotes inside `task.md` rather than in arguments.
 - No `status` or `mark`: keep `<folder>/state.md` with one line per worker (id, phase, status,

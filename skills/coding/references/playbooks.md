@@ -9,67 +9,17 @@ Plain `playbook` prints the whole effective file for editing and onboarding only
 replaces the bundled file. `playbook --init` copies it next to the saved policy; delete the copy
 to restore defaults. `doctor` validates the copy. See [onboarding.md](onboarding.md) for setup.
 
-## See and edit the playbooks
+## Edit the playbooks
 
-`editor` opens the playbooks editor, built from `editor/` at the repository root (`npm run build`
-writes `assets/editor.html`). It starts a small server on 127.0.0.1 in the background (`scripts/editor_server.py`,
-standard library only), prints its URL with a one-time token and opens it (`--no-open` only
-prints it). The page reads the effective playbooks, edits them as a flowchart with blocks,
-conditions and an inspector, and **Save** writes the user's copy next to the policy, keeping the
-previous one as `.bak` and refusing anything `doctor` would reject. It reloads by itself when the
-file changes elsewhere (an agent, a manual edit) unless there are unsaved edits.
-**Providers → Detect CLIs** lists the agent CLIs installed on this computer (`probe --all`) and
-adds a built-in one, or a custom one whose adapter is already recorded, to `providers` and to the
-end of every profile `order`; a custom CLI without an adapter waits for onboarding to check its
-`--help`. The server stops about a minute and a half after the page closes. It shows the playbooks; to show
-one plan's workers, use [diagram.md](diagram.md).
-
-**Actual usage** checks the configured providers when the editor opens and every five minutes
-while the page is visible. The standalone collector supports Codex, Claude, Antigravity, Kimi
-and OpenCode Go. The editor uses the first account in its own account order for Codex and Claude,
-including in the native app. These are quota queries, not model
-turns. Sign in through the provider's CLI when prompted; the collector does not renew credentials.
-Rate limits respect the service's retry deadline. Failed queries keep the original observation
-time, and unavailable windows remain unknown. **Simulate scenario** only changes the preview;
-it does not overwrite readings or save quota settings.
-
-**Accounts → Codex / Claude** manages accounts independently of Coding Agent 2. **Add and sign in**
-starts the installed provider CLI with its own profile: Codex uses device authorization; Claude
-uses its browser login and accepts the returned code when requested. Credentials stay with the
-CLI in `<policy folder>/accounts/<provider>/`; the registry stores profile paths and names. The
-editor does not overwrite the terminal's default login or use the Agent's account service.
-Closing the Agent does not stop the standalone editor or its account manager. Pending sign-ins
-expire after ten minutes and can be cancelled.
-
-**Use account** moves an account to the front of the worker order and selects it for generation
-and actual usage. Switching accounts discards the previous account's in-memory quota reading;
-unavailable quota remains unknown. Existing workers keep their own login profile. **Sign in again**
-creates a fresh profile and replaces the account's registry entry only after confirmed sign-in;
-cancelling leaves the old profile active.
-**Remove** forgets a Coding Opus account; the confirmation can also delete its owned local login
-profiles and history. Stop that account's workers before choosing deletion. The default CLI
-login is managed in its own CLI.
-
-**Generate with AI** turns natural-language instructions into a draft playbook through the
-selected local Codex or Claude CLI and uses that account's quota. It runs in an empty temporary
-folder, with a read-only sandbox and MCP disabled; Claude also has its tools disabled. It does
-not run the project task. The generator receives the instructions and provider/tier/profile,
-catalog and quota context, not project files or the full collection of existing playbooks.
-The result must pass schema/reference checks before the editor shows a preview. **Use current
-instructions** fills the prompt from the selected playbook's metadata. **Add playbook** merges
-only the proposed workflow into the current editor state, creates a new id and uses the normal
-autosave/undo flow. Existing playbooks and edits made while generating stay intact. Closing the
-panel keeps the pending request or draft; reopening it shows the result. A generation times out
-after two minutes and does not retry or switch its generating provider automatically.
-Main steps are sequential by list order. `after` belongs to gate-failure repair chains; a redundant
-dependency on the immediately preceding ordinary step is normalized to the normal sequence.
-The editor rejects a draft if graph conversion would discard any of its phases.
+Edit the user's copy of the YAML directly and run `doctor` afterwards. The Alvis app for
+Windows (`editor`) covers projects, conversations, accounts and automations; it has no playbook
+editor.
 
 ## Run playbooks from a chat
 
-Use the Coding Opus skill in Codex or Claude Code to run work from the project's chat.
-To continue work from another AI, consult the saved conversation for that project in
-[shared chat memory](chat-memory.md).
+Use the Alvis skill in Codex or Claude Code to run work from the project's chat.
+To continue work from another AI, look for that project in the
+[conversation archive](chat-memory.md). Chats are not saved there automatically.
 
 ## Top level
 
@@ -138,7 +88,7 @@ the tier's model and effort through its flags when building the worker.
 A route carries a CLI's API traffic; it is not a worker. `routes.router9` records the `port`,
 whether it is `running`, and which CLIs it `carries`: only `claude` and `codex` speak its dialects.
 Model names for a carried CLI go to whatever the gateway maps them to. Never start, install or
-reconfigure a route; Coding Opus does that.
+reconfigure a route; Alvis does that.
 
 ## Profiles
 
@@ -252,7 +202,7 @@ both `validate` and `dry-run` warn even when an effort is set.
 
 `usage` reads Claude quota from each Claude worker's `rate_limit_event`, as fresh as the last
 Claude worker, and Codex quota from its own session files, freshly read without starting a worker.
-`usage --refresh-claude` reads Claude now with a one-line Haiku call. None needs Coding Opus. Readings
+`usage --refresh-claude` reads Claude now with a one-line Haiku call. None needs Alvis. Readings
 are cached in `coding-opus-usage.json` next to the policy; `status` and `doctor` show summaries, and
 `dry-run` warns for each worker on a low provider.
 
@@ -267,7 +217,7 @@ include anything else that used the account during the wave, so they overstate r
 understate. `dry-run` turns the recent ones into `quotaForecast`: the median per worker of the same
 model, or of the provider when the model has fewer than two, summed over the wave's workers. Fewer
 than two samples leave it unknown.
-Antigravity and Kimi readings still need Coding Opus or the user; other providers need the user.
+Antigravity and Kimi readings still need Alvis or the user; other providers need the user.
 Missing or stale data is unknown, not evidence of spare quota or available capacity.
 
 ## Spare quota
@@ -289,7 +239,7 @@ negate it. `<provider>` is any provider id and `<window>` one of its windows abo
 | `risky`                                | The unit changes an API contract, a database schema or migration, authentication, cryptography or secrets, or deletes data. Judge it by the operation, not by a word such as "auth" in the brief                                                                                                                                 |
 | `kind:<kind>`                          | The unit's kind is `research`, `code`, `review`, `command`, `scrap` or `docs`                                                                                                                                                                                                                                                    |
 | `light`, `standard`, `deep`            | The unit's effort class                                                                                                                                                                                                                                                                                                          |
-| `<provider>-low`                       | A fresh `usage` main window is at or above `criticalThreshold`, it is listed in `conserveProviders`, or Coding Opus or the user reports it low                                                                                                                                                                                   |
+| `<provider>-low`                       | A fresh `usage` main window is at or above `criticalThreshold`, it is listed in `conserveProviders`, or Alvis or the user reports it low                                                                                                                                                                                   |
 | `all-low`                              | Every provider in the order is low; `both-low` means the same                                                                                                                                                                                                                                                                    |
 | `<provider>-above:<n>`                 | The busiest main window in a fresh reading is past n percent                                                                                                                                                                                                                                                                     |
 | `<provider>-<window>-above:<n>`        | That window in a fresh reading is past n percent, for example `claude-opus-above:50` or `codex-week-above:80`                                                                                                                                                                                                                    |
@@ -305,7 +255,7 @@ negate it. `<provider>` is any provider id and `<window>` one of its windows abo
 | `findings-left`                        | Confirmed review findings remain                                                                                                                                                                                                                                                                                                 |
 
 In skill-only mode Claude and Codex quota conditions use fresh `usage` readings. Their extra
-windows apply only when reported. For Antigravity and Kimi, quota conditions still need Coding Opus or
+windows apply only when reported. For Antigravity and Kimi, quota conditions still need Alvis or
 the user; for other providers, ask the user. A stale or absent reading cannot establish an
 `above` or `spare` condition. `conserveProviders` and explicit user warnings still establish low.
 Spare quota requires subscription billing (`billing` defaults to `subscription`), never API billing,

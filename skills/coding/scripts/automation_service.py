@@ -9,8 +9,12 @@ import subprocess
 import sys
 import time
 
-from automations import AutomationError, Automations
+from agent_automations import LinkedAgents
+from automations import AutomationError, Automations, local_now
 from remote_jobs import RemoteJobs, task_store_home
+
+# Raise it when a scheduler left running by an older version must be replaced.
+VERSION = "3"
 
 
 @contextmanager
@@ -35,12 +39,23 @@ def running(home):
         return not acquired
 
 
-def start(policy):
+def outdated(home):
+    """The scheduler outlives the app, so an update finds the previous code still running."""
+    version = home / "automation-scheduler.version"
+    return running(home) and not (version.is_file() and version.read_text(encoding="utf-8") == VERSION)
+
+
+def restart(policy):
+    stop(task_store_home(policy))
+    start(policy, wait=700)  # a local check may take its ten minutes before the old one leaves
+
+
+def start(policy, wait=5):
     home = task_store_home(policy)
     if running(home):
         return
     stop_file = home / "automation-scheduler.stop"
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + wait
     while stop_file.exists():
         with scheduler_lock(home) as acquired:
             if acquired:
@@ -78,14 +93,15 @@ def stop(home):
 
 def serve(policy):
     home = task_store_home(policy)
-    automations = Automations(home)
+    automations = Automations(home, agents=LinkedAgents(home.parent, policy))
     legacy = automations.config()
     jobs = RemoteJobs({"state_dir": str(home), "policy_path": str(policy),
                        "projects": legacy.get("projects", {}), "brain": legacy.get("brain")})
     with scheduler_lock(home) as acquired:
         if not acquired:
             return
-        next_tick = 0.0
+        (home / "automation-scheduler.version").write_text(VERSION, encoding="utf-8")
+        next_tick = next_advance = 0.0
         while not (home / "automation-scheduler.stop").exists():
             try:
                 jobs.refresh()
@@ -97,6 +113,16 @@ def serve(policy):
                 except Exception as error:
                     print(f"Automation scheduler failed ({type(error).__name__})", file=sys.stderr, flush=True)
                 next_tick = time.monotonic() + 15
+            if time.monotonic() >= next_advance:
+                try:
+                    automations.agents.advance(automations.open_requests)
+                except Exception as error:
+                    print(f"Agent queue failed ({type(error).__name__})", file=sys.stderr, flush=True)
+                try:
+                    automations.agents.advance_workflows(local_now())
+                except Exception as error:
+                    print(f"Workflows failed ({type(error).__name__})", file=sys.stderr, flush=True)
+                next_advance = time.monotonic() + 5
             time.sleep(1)
 
 

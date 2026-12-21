@@ -1,0 +1,11 @@
+:root { color-scheme: light dark; --fundo: light-dark(#f3efe6, #1c1a17); --tinta: light-dark(#2b2620, #f1ece2); --linha: light-dark(#d8cfbe, #3b362f); --papel: light-dark(#fffdf8, #27231f); --acento: light-dark(#8a3b1e, #e79a78); }
+* { box-sizing: border-box; }
+body { margin: 0; padding: clamp(16px, 4vw, 48px); background: var(--fundo); color: var(--tinta); font: 16px/1.5 Georgia, serif; }
+header { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; justify-content: space-between; margin-bottom: 32px; }
+h1 { margin: 0; font-size: clamp(28px, 5vw, 44px); font-weight: 500; letter-spacing: -.02em; }
+form, label { display: flex; gap: 8px; align-items: center; }
+input, button { font: inherit; padding: 8px 12px; border: 1px solid var(--linha); border-radius: 6px; background: var(--papel); color: inherit; }
+form button { background: var(--acento); border-color: var(--acento); color: light-dark(#fff, #1c1a17); }
+main { display: grid; gap: 24px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+h2 { margin: 0 0 12px; padding-bottom: 8px; border-bottom: 2px solid var(--acento); font-size: 18px; font-weight: 500; }
+section button { display: block; width: 100%; margin-bottom: 8px; padding: 14px; text-align: left; cursor: pointer; }

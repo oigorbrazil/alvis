@@ -1,4 +1,4 @@
-"""The Memory tab's on/off switch: the same as `memory on|off`, never touching the real home."""
+"""The conversation archive's on/off switch: same as `chat_memory.py enable|disable`, never touching the real home."""
 
 import json
 import os
@@ -38,24 +38,26 @@ class MemorySwitchTest(unittest.TestCase):
         self.addCleanup(patch.stop)
         self.memory = ChatMemory(str(self.brain))
 
-    def test_on_installs_capture_and_off_keeps_the_history(self):
+    def test_on_installs_the_session_context_and_off_keeps_the_history(self):
         result = memory_switch(self.memory, True, True)
         self.assertTrue(result["enabled"])
         self.assertTrue(self.memory.enabled())
         settings = json.loads((self.claude / "settings.json").read_text(encoding="utf-8"))
-        commands = [hook["command"] for groups in settings["hooks"].values() for group in groups for hook in group["hooks"]]
-        self.assertIn("keep-me", commands)
-        self.assertTrue(any("chat_memory.py" in command for command in commands))
-        self.assertTrue((self.codex / "hooks.json").is_file())
+        commands = {event: [hook["command"] for group in groups for hook in group["hooks"]]
+                    for event, groups in settings["hooks"].items()}
+        self.assertEqual(sorted(commands), ["SessionStart", "Stop"])  # nothing records the chat's turns
+        self.assertEqual(commands["Stop"], ["keep-me"])
+        self.assertEqual(len(commands["SessionStart"]), 1)
+        self.assertIn("chat_memory.py", commands["SessionStart"][0])
+        codex = json.loads((self.codex / "hooks.json").read_text(encoding="utf-8"))
+        self.assertEqual(list(codex["hooks"]), ["SessionStart"])
         self.assertEqual(sorted(Path(path).name for path in result["rules"]), ["AGENTS.md", "CLAUDE.md"])
 
         self.assertEqual(memory_switch(self.memory, True, False), {"enabled": False})
         self.assertFalse(self.memory.enabled())
         self.assertTrue((self.memory.root / "memory.sqlite3").is_file())
         self.assertTrue(memory_switch(self.memory, True, True)["enabled"])  # back on, idempotent
-        settings = json.loads((self.claude / "settings.json").read_text(encoding="utf-8"))
-        stops = [hook["command"] for group in settings["hooks"]["Stop"] for hook in group["hooks"]]
-        self.assertEqual(len(stops), len(set(stops)))
+        self.assertEqual(json.loads((self.claude / "settings.json").read_text(encoding="utf-8")), settings)
 
     def test_refuses_bad_input_and_a_missing_brain(self):
         with self.assertRaises(BrainError):

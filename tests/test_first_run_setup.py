@@ -1,4 +1,4 @@
-"""Coding Opus sets itself up on the first prompt: no /coding install needed."""
+"""Alvis sets itself up on the first prompt: no /coding install needed."""
 
 import json
 import os
@@ -38,7 +38,7 @@ class FirstRunSetupTest(unittest.TestCase):
             source = memory_scripts().parent
         except ComponentError:
             self.skipTest("O teste de integração requer a Memory Opus instalada.")
-        shutil.copytree(source, self.home / ".agents" / "skills" / "memory-opus")
+        shutil.copytree(source, self.home / ".agents" / "skills" / source.name)
 
     def first_run(self, **extra):
         code = ("import hook, json, sys; sys.stdout.reconfigure(encoding='utf-8'); "

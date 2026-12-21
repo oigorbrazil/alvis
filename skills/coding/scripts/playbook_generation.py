@@ -193,7 +193,7 @@ class PlaybookGenerator:
             context["catalog"] = catalog
             context["usage"] = snapshot
             schema = generation_schema(settings["providers"])
-            prompt = ("Create exactly one Coding Opus playbook from the user's instructions. Return only JSON matching the schema. "
+            prompt = ("Create exactly one Alvis playbook from the user's instructions. Return only JSON matching the schema. "
                       "Do not execute the requested project task, call tools, read files, or change any files. "
                       "Keep 1-8 phases, use one worker unless independent work needs more. "
                       "Choose provider and tier using the real configuration; tiers resolve the actual models at execution time. "

@@ -32,7 +32,7 @@ def turn_lock(path):
                 import fcntl
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
-            raise WorkspaceProjectError("Este chat já está respondendo em outra janela da Coding Opus.") from error
+            raise WorkspaceProjectError("Este chat já está respondendo em outra janela da Alvis.") from error
         yield
 
 

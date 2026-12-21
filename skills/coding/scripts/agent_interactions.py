@@ -31,11 +31,11 @@ def normalize_questions(questions):
     return result
 
 
-def ask(runtime, questions, timeout=1100):
+def ask(runtime, questions, timeout=1100, kind=''):
     root = Path(runtime['interactionDir']);root.mkdir(parents=True, exist_ok=True)
     identity = uuid.uuid4().hex
     path, response = root / ('request-' + identity + '.json'), root / ('answer-' + identity + '.json')
-    request = {'id': identity, 'questions': normalize_questions(questions), 'state': 'pending', 'created': now()}
+    request = {'id': identity, 'questions': normalize_questions(questions), 'state': 'pending', 'created': now(), **({'kind': kind} if kind else {})}
     runner.atomic_write_json(path, request)
     deadline = time.monotonic() + timeout
     try:
@@ -54,7 +54,7 @@ def ask(runtime, questions, timeout=1100):
 
 def cards(folder):
     root, result = folder / 'interactions', []
-    for path in sorted(root.glob('request-*.json'))[:20]:
+    for path in sorted(root.glob('request-*.json'))[:400]:
         try:
             if path.stat().st_size > 20000:
                 continue
@@ -67,23 +67,30 @@ def cards(folder):
             result.append(item)
         except (OSError, ValueError, KeyError, TypeError):
             continue
-    return result
+    result.sort(key=lambda item: item['state'] == 'pending')  # the one that waits is never left out
+    return sorted(result[-20:], key=lambda item: str(item.get('created')))
 
 
 class AgentInteractions:
-    def answer_question(self, db, chat, body):
+    def answer_question(self, db, chat, body, remote=False):
         from agent_workspace import field
         turn = db.execute('SELECT task_id FROM turns WHERE id=? AND chat_id=?', (field(body, 'request', 64), chat['id'])).fetchone()
         if not turn:
             raise RemoteError('Execução indisponível.')
+        self.answer_task(turn["task_id"], body, remote)
+
+    def answer_task(self, task_id, body, remote=False):
+        from agent_workspace import field
         identity = field(body, 'interaction', 40)
         if not re.fullmatch('[a-f0-9]{32}', identity):
             raise RemoteError('Pergunta inválida.')
-        root = self.jobs.task_folder(turn['task_id']) / 'interactions'
+        root = self.jobs.task_folder(task_id) / 'interactions'
         path = root / ('request-' + identity + '.json')
         if not path.is_file() or path.stat().st_size > 20000:
             raise RemoteError('Pergunta indisponível.')
         request = json.loads(path.read_text(encoding='utf-8'))
+        if remote and request.get("kind")=="approval":
+            raise RemoteError("Aprove esta ação no computador de origem.")
         answers, cancelled = body.get('answers', {}), body.get('cancelled') is True
         ids = {item['id'] for item in request['questions']}
         if not isinstance(answers, dict) or (not cancelled and set(answers) != ids):
@@ -95,7 +102,7 @@ class AgentInteractions:
             if json.loads(target.read_text(encoding='utf-8')) != response:
                 raise RemoteError('Esta pergunta já foi respondida.')
             return
-        if self.jobs.get_task(turn['task_id'], local=True)['state'] not in BUSY:
+        if self.jobs.get_task(task_id, local=True)['state'] not in BUSY:
             raise RemoteError('A execução já terminou. Esta pergunta não aceita mais respostas.')
         if request.get('state') != 'pending':
             raise RemoteError('Esta pergunta expirou.')

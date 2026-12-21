@@ -33,7 +33,7 @@ not infer `quality`, because the extra review cost should be explicitly requeste
 
 ## Saved skill-only policy
 
-The runner owns a portable preference file; it does not need Coding Opus or MCP. Inspect it before
+The runner owns a portable preference file; it does not need Alvis or MCP. Inspect it before
 planning:
 
 ```text
@@ -51,10 +51,10 @@ python scripts/orchestrate.py policy reset
 ```
 
 Set `CODING_OPUS_POLICY` or pass `--policy <file>` to use a specific policy. The default is
-under `%USERPROFILE%\.coding-opus\` on Windows and the user's XDG config directory on Unix-like systems.
+under `%USERPROFILE%\.alvis\` on Windows and the user's XDG config directory on Unix-like systems.
 
 `backend` is a routing preference for the skill: `skill` always uses the local runner, `mcp` uses
-the Coding Opus tools when they exist, and `auto` prefers MCP but falls back locally. An explicit user
+the Alvis tools when they exist, and `auto` prefers MCP but falls back locally. An explicit user
 request always wins.
 
 `providerSwitch` controls a provider marked in `conserveProviders`: `never` keeps it, `ask` stops
@@ -64,7 +64,7 @@ effort, or resumed session.
 
 `budget` holds default execution limits with the same fields a plan accepts: `maxCalls`,
 `maxWallSeconds`, `maxEstimatedPromptTokens`, `maxReportedTokens`, and `maxReportedCostUsd`.
-A plan overrides them field by field. When Coding Opus is installed, its Orchestration preferences own
+A plan overrides them field by field. When Alvis is installed, its Orchestration preferences own
 the backend, default runner strategy, provider switching, conserved provider and concurrency, and
 put the preferred provider first in the saved order; `budget`, legacy `modelTiers` overrides and
 the rest of the order stay as `policy set` left them.
@@ -118,7 +118,7 @@ This applies under every goal, profile and runner strategy. User provider pins a
 budgets still hold. Never lower a tier to dodge a low provider, and never run into
 `quota.stopAt`: ask the user, with the options in the skill's "Watch the quota" section. Report at most one quota line per wave, disclose stale readings, and record
 changes with `note "<reason and readings>" --kind switch`. See [playbooks.md](playbooks.md) for
-conditions that still need Coding Opus or the user. Never infer available quota from a CLI's presence.
+conditions that still need Alvis or the user. Never infer available quota from a CLI's presence.
 
 ## Keep handoffs small
 

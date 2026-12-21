@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Coding Opus — behavioral evaluation of the harness (playbooks, briefs, workers).
+"""Alvis — behavioral evaluation of the harness (playbooks, briefs, workers).
 
 A passing test suite proves the scripts; this proves the agents. `prepare` copies a small fixture
 with a planted authorization bug into a disposable folder and writes a plan for one case. `run`
@@ -199,7 +199,7 @@ def snapshot(folder: Path) -> Dict[str, str]:
 
 
 def git(folder: Path, *args: str) -> None:
-    subprocess.run(["git", "-C", str(folder), "-c", "core.hooksPath=", "-c", "user.name=Coding Opus eval",
+    subprocess.run(["git", "-C", str(folder), "-c", "core.hooksPath=", "-c", "user.name=Alvis eval",
                     "-c", "user.email=eval@coding-opus.invalid", *args],
                    check=True, capture_output=True, timeout=60)
 

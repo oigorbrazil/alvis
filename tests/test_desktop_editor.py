@@ -1,9 +1,7 @@
-import os
 import io
+import json
+import os
 import zipfile
-import plistlib
-import shlex
-import shutil
 import sys
 import tempfile
 import unittest
@@ -13,8 +11,6 @@ from unittest import mock
 SCRIPTS = Path(__file__).resolve().parent.parent / "skills" / "coding" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import desktop_editor  # noqa: E402
-
-NO_SSH = {key: "" for key in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY")}
 
 
 class NativePackageTest(unittest.TestCase):
@@ -27,10 +23,16 @@ class NativePackageTest(unittest.TestCase):
                 archive.writestr(extra, b"unexpected")
         return stream.getvalue()
 
-    def test_native_package_unpacks_without_webview_dependencies(self):
+    def test_native_package_unpacks(self):
         with tempfile.TemporaryDirectory() as temporary:
             desktop_editor.unpack(self.package(), Path(temporary))
             self.assertEqual({p.name for p in Path(temporary).iterdir()}, {desktop_editor.NAME, "LICENSE.txt"})
+
+    def test_nothing_is_installed_or_opened_outside_windows(self):
+        with mock.patch.object(desktop_editor, "supported", return_value=False), \
+                mock.patch.object(desktop_editor, "detach", side_effect=AssertionError("unexpected launch")):
+            self.assertIsNone(desktop_editor.ensure_installed(Path("policy.json")))
+            self.assertFalse(desktop_editor.open_editor("http://127.0.0.1:5/#token=x", "policy.json"))
 
     def test_native_package_rejects_extra_and_traversal_paths(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -40,94 +42,27 @@ class NativePackageTest(unittest.TestCase):
             self.assertEqual(list(Path(temporary).iterdir()), [])
 
 
-class UnixLauncherTest(unittest.TestCase):
-    def setUp(self):
-        self.root = Path(tempfile.mkdtemp(prefix="desktop-editor-test-"))
-        self.addCleanup(shutil.rmtree, self.root, True)
-        self.home = self.root / "home"
-        self.home.mkdir()
-        self.policy = self.root / "policy dir" / "coding-opus-orchestrate.json"
-        patches = [
-            # Simulate a non-Windows machine: never reach the real Windows app from a test.
-            mock.patch.object(desktop_editor, "supported", return_value=False),
-            mock.patch.object(desktop_editor, "detach", side_effect=AssertionError("unexpected launch")),
-            mock.patch.object(desktop_editor.Path, "home", classmethod(lambda cls: self.home)),
-            mock.patch.dict(os.environ, {**NO_SSH, "ORCA_BACKGROUND_LAUNCH": ""}),
-        ]
-        for patch in patches:
-            patch.start()
-            self.addCleanup(patch.stop)
-
-    def platform(self, name, **env):
-        stack = [mock.patch.object(desktop_editor.sys, "platform", name), mock.patch.dict(os.environ, env)]
-        for patch in stack:
-            patch.start()
-            self.addCleanup(patch.stop)
-
-    def test_mac_bundle_starts_the_editor_server(self):
-        self.platform("darwin")
-        with mock.patch.object(desktop_editor.subprocess, "run") as run:
-            path = desktop_editor.ensure_installed(self.policy)
-            self.assertEqual(path, self.home / "Applications" / "Opus Agent.app")
-            info = plistlib.loads((path / "Contents" / "Info.plist").read_bytes())
-            self.assertEqual((info["CFBundleExecutable"], info["CFBundleIconFile"]), ("coding-opus", "AppIcon"))
-            script = (path / "Contents" / "MacOS" / "coding-opus").read_text(encoding="utf-8")
-            argv = shlex.split(script.splitlines()[-1])
-            self.assertEqual(argv[0], "exec")
-            self.assertEqual(argv[2:], [str(SCRIPTS / "editor_server.py"), "--policy", str(self.policy), "--launch"])
-            self.assertEqual(run.call_args.args[0][:4], ["sips", "-s", "format", "icns"])
-            run.reset_mock()
-            desktop_editor.ensure_installed(self.policy)
-            run.assert_not_called()  # nothing changed, nothing rewritten
-        self.assertEqual(desktop_editor.installed(), path)
-
-    def test_linux_entry_and_icon(self):
-        data = self.root / "data"
-        self.platform("linux", DISPLAY=":0", XDG_DATA_HOME=str(data))
-        with mock.patch.object(desktop_editor.shutil, "which", return_value=None):
-            path = desktop_editor.ensure_installed(self.policy)
-        self.assertEqual(path, data / "applications" / "coding-opus.desktop")
-        entry = dict(line.split("=", 1) for line in path.read_text(encoding="utf-8").splitlines() if "=" in line)
-        self.assertEqual(entry["Name"], "Opus Agent")
-        self.assertIn(desktop_editor.desktop_exec(["--policy", str(self.policy)]), entry["Exec"])
-        self.assertTrue(entry["Exec"].endswith("--launch"))
-        self.assertEqual(Path(entry["Icon"]).read_bytes(), desktop_editor.ICON.read_bytes())
-
-    def test_exec_quoting_follows_the_desktop_spec(self):
-        quoted = desktop_editor.desktop_exec(["/usr/bin/python3", "/a b/c$d", 'say "hi"', "100%", "plain"])
-        self.assertEqual(quoted, '/usr/bin/python3 "/a b/c\\$d" "say \\"hi\\"" 100%% plain')
-
-    def test_editor_opens_as_an_app_window_or_falls_back(self):
-        self.platform("linux", DISPLAY=":0", XDG_DATA_HOME=str(self.root / "data"))
-        with mock.patch.object(desktop_editor, "detach") as detach, \
-                mock.patch.object(desktop_editor, "app_browser", return_value="/usr/bin/chromium"):
-            self.assertTrue(desktop_editor.open_editor("http://127.0.0.1:5/#token=x", self.policy))
-            self.assertEqual(detach.call_args.args[0], ["/usr/bin/chromium", "--app=http://127.0.0.1:5/#token=x",
-                                                        "--new-window"])
-        with mock.patch.object(desktop_editor, "app_browser", return_value=None):
-            self.assertFalse(desktop_editor.open_editor("http://127.0.0.1:5/#token=x", self.policy))
-
-    def test_mac_finds_an_installed_chromium_browser(self):
-        self.platform("darwin")
-        edge = self.home / "Applications" / "Microsoft Edge.app" / "Contents" / "MacOS" / "Microsoft Edge"
-        edge.parent.mkdir(parents=True)
-        edge.write_text("", encoding="utf-8")
-        with mock.patch.object(desktop_editor.Path, "is_file", lambda path: path == edge):
-            self.assertEqual(desktop_editor.app_browser(), str(edge))
-
-    def test_no_desktop_over_ssh_or_without_a_display(self):
-        self.platform("linux", DISPLAY="", WAYLAND_DISPLAY="")
-        self.assertIsNone(desktop_editor.unix_desktop())
-        self.platform("darwin", SSH_CONNECTION="1.2.3.4 5 6.7.8.9 22")
-        self.assertIsNone(desktop_editor.unix_desktop())
-        self.assertFalse(desktop_editor.open_editor("http://127.0.0.1:5/", self.policy))
-
-
-if __name__ == "__main__":
-    unittest.main()
-
-
 @unittest.skipUnless(os.name == "nt", "Windows shortcuts")
+
+class SetupAppTest(unittest.TestCase):
+    def test_the_installed_app_opens_instead_of_the_copy_of_the_skill(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(desktop_editor.os.environ, {"LOCALAPPDATA": temporary}), \
+                mock.patch.object(desktop_editor, "supported", return_value=True), \
+                mock.patch.object(desktop_editor, "interactive", return_value=True), \
+                mock.patch.object(desktop_editor, "detach") as detach:
+            policy = Path(temporary) / "policy.json"
+            self.assertFalse(desktop_editor.open_setup_app(policy))
+            app = Path(temporary) / "Programs/Coding Opus/editor" / desktop_editor.NAME
+            app.parent.mkdir(parents=True)
+            app.write_bytes(b"app")
+            app.with_name("launcher.json").write_text(json.dumps({"policy": str(policy)}), encoding="utf-8")
+            self.assertFalse(desktop_editor.open_setup_app(Path(temporary) / "other.json"))
+            detach.assert_not_called()
+            self.assertTrue(desktop_editor.open_setup_app(policy))
+            detach.assert_called_once_with([app])
+            self.assertEqual(desktop_editor.ensure_installed(policy), app)
+
+
 class DesktopShortcutTest(unittest.TestCase):
     """The installer never creates a desktop shortcut, but keeps an existing one on the current release."""
 
@@ -142,7 +77,7 @@ class DesktopShortcutTest(unittest.TestCase):
         for binary in (self.old, self.new):
             binary.parent.mkdir(parents=True)
             binary.write_bytes(b"")
-        self.link = self.desktop / "Opus Agent.lnk"
+        self.link = self.desktop / "Alvis.lnk"
         self.former = self.desktop / "Coding Opus.lnk"
 
     def shell(self, script, **env):

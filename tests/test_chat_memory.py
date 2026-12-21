@@ -20,7 +20,7 @@ except ComponentError:
 import brain
 from chat_memory import ChatMemory, capture_hook, claude_ancestors, project_key
 from chat_memory_import import import_chats
-from chat_memory_setup import install
+from chat_memory_setup import hook_command, install
 from knowledge_library import KnowledgeLibrary, conversation, conversation_index
 from orchestrate import run_git
 
@@ -45,58 +45,55 @@ class ChatMemoryTest(unittest.TestCase):
         path.write_text(json.dumps(value), encoding="utf-8")
         return path
 
-    def test_capture_checkpoint_and_recall_from_another_agent(self):
-        capture_hook(self.memory, "claude", self.event("UserPromptSubmit", prompt="Corrija a autenticação"))
-        capture_hook(self.memory, "claude", self.event("Stop", last_assistant_message="Alterei login.ts. Falta testar."))
-        session_id = self.memory.search(project="/project")[0]["id"]
+    def test_chat_events_are_not_recorded(self):
+        for agent in ("claude", "codex"):
+            for event in (self.event("UserPromptSubmit", prompt="Corrija a autenticação"),
+                          self.event("UserPromptSubmit", prompt="não registre minha senha"),
+                          self.event("Stop", last_assistant_message="Alterei login.ts"),
+                          self.event("Interrupt"), self.event("StopFailure")):
+                self.assertEqual(capture_hook(self.memory, agent, event), {})
+        self.assertEqual(self.memory.search(), [])
+        self.assertFalse((self.memory.root / "sessions").exists())
+
+    def test_checkpoint_is_found_and_read_from_the_archive(self):
+        session_id = self.memory.save("claude", "chat-1", "/project", [
+            {"id": "1", "role": "user", "content": "Corrija a autenticação"},
+            {"id": "2", "role": "assistant", "content": "Alterei login.ts. Falta testar."}])
         self.memory.checkpoint(session_id, "login.ts alterado, teste ainda pendente", "Executar teste de login")
+        [found] = self.memory.search("teste pendente", project="/project")
+        self.assertEqual((found["id"], found["next_step"]), (session_id, "Executar teste de login"))
         recalled = self.memory.read(session_id)
         self.assertEqual([m["content"] for m in recalled["messages"]],
                          ["Corrija a autenticação", "Alterei login.ts. Falta testar."])
         self.assertEqual(recalled["next_step"], "Executar teste de login")
         self.assertEqual(recalled["state"], "ativo")
-        other = capture_hook(self.memory, "codex", self.event("UserPromptSubmit", prompt="Continue"))
-        self.assertNotEqual(session_id, self.memory.search(project="/project")[0]["id"])
-        self.assertIn("additionalContext", other["hookSpecificOutput"])
+        timeline = self.memory.timeline(session_id)
+        self.assertEqual((timeline["messages"], [row["summary"] for row in timeline["checkpoints"]]),
+                         (2, ["login.ts alterado, teste ainda pendente"]))
         self.assertIn("teste ainda pendente", Path(recalled["context_file"]).read_text(encoding="utf-8"))
 
     def test_retries_do_not_duplicate_but_repeated_prompts_are_distinct_turns(self):
-        event = self.event("UserPromptSubmit", prompt="Continue")
-        capture_hook(self.memory, "codex", event)
-        session_id = self.memory.search()[0]["id"]
+        first = {"id": "turn-1", "role": "user", "content": "Continue"}
+        session_id = self.memory.save("codex", "chat-1", "/project", [first])
         self.memory.checkpoint(session_id, "Progresso preservado", "Verificar")
-        capture_hook(self.memory, "codex", event)
+        self.assertEqual(self.memory.save("codex", "chat-1", "/project", [first]), session_id)
         self.assertEqual(self.memory.read(session_id)["summary"], "Progresso preservado")
-        capture_hook(self.memory, "codex", {**event, "turn_id": "turn-2"})
-        self.assertEqual(len(self.memory.read(session_id)["messages"]), 2)
-        stop = self.event("Stop", turn_id="turn-2", last_assistant_message="Feito")
-        capture_hook(self.memory, "codex", stop)
-        capture_hook(self.memory, "codex", stop)
-        self.assertEqual(len(self.memory.read(session_id)["messages"]), 3)
-
-    def test_claude_without_turn_id_records_each_transcript_boundary(self):
-        transcript = self.root / "session.jsonl"
-        transcript.write_text("", encoding="utf-8")
-        event = self.event("UserPromptSubmit", prompt="Continue", transcript_path=str(transcript))
-        del event["turn_id"]
-        capture_hook(self.memory, "claude", event)
-        capture_hook(self.memory, "claude", event)
-        transcript.write_text('{"type":"assistant"}\n', encoding="utf-8")
-        capture_hook(self.memory, "claude", event)
-        session_id = self.memory.search()[0]["id"]
+        self.assertEqual(len(self.memory.read(session_id)["messages"]), 1)
+        self.memory.save("codex", "chat-1", "/project", [first, {**first, "id": "turn-2"}])
         self.assertEqual(len(self.memory.read(session_id)["messages"]), 2)
 
     def test_project_boundaries_and_interruption(self):
-        event = self.event("UserPromptSubmit", prompt="Corrigir")
-        capture_hook(self.memory, "claude", event)
-        capture_hook(self.memory, "claude", {**event, "cwd": "/other"})
-        capture_hook(self.memory, "claude", self.event("Interrupt"))
-        self.assertEqual(len(self.memory.search(project="/project")), 1)
-        self.assertEqual(self.memory.search(project="/project")[0]["state"], "interrompido")
-        self.assertEqual(self.memory.search(project="/other")[0]["state"], "ativo")
+        message = {"id": "turn-1", "role": "user", "content": "Corrigir"}
+        session = self.memory.save("claude", "chat-1", "/project", [message])
+        other = self.memory.save("claude", "chat-2", "/other", [message])
+        self.memory.checkpoint(session, "Parei no filtro", "Retomar", state="interrompido")
+        self.assertEqual([(row["id"], row["state"]) for row in self.memory.search(project="/project")],
+                         [(session, "interrompido")])
+        self.assertEqual([(row["id"], row["state"]) for row in self.memory.search(project="/other")],
+                         [(other, "ativo")])
 
     def test_project_search_accepts_windows_path_separators(self):
-        capture_hook(self.memory, "codex", self.event("UserPromptSubmit", cwd="C:\\Project\\", prompt="Path check"))
+        self.memory.save("codex", "chat-1", "C:\\Project\\", [{"id": "1", "role": "user", "content": "Path check"}])
         self.assertEqual(len(self.memory.search(project="C:/Project")), 1)
         self.assertEqual(self.memory.search(project="C:/Different"), [])
 
@@ -177,17 +174,16 @@ class ChatMemoryTest(unittest.TestCase):
         a, b, c, d = (SESSIONS[name] for name in "abcd")
         derived = lambda *entries: {"type": "derived-from", "v": 1, "sessions": [
             {"type": "claude_code_session", "id": identity, "via": via} for identity, via in entries]}
-        bucket = self.claude_transcripts(
+        self.claude_transcripts(
             a=[{"type": "custom-title", "sessionId": a, "customTitle": "chat 1"}],
             b=[derived((a, "compact"), (a, "fork"))],
             c=[{"type": "custom-title", "sessionId": c, "customTitle": "coding opus"},
                derived((a, "resume"), (b, "compact"))],
             d=[derived((a, "fork"))])
-        hook = lambda source, name="UserPromptSubmit", **values: capture_hook(self.memory, "claude", {
-            "hook_event_name": name, "session_id": source, "cwd": "/repo",
-            "transcript_path": str(bucket / f"{source}.jsonl"), **values})
+        save = lambda source, identity, role, content: self.memory.save(
+            "claude", source, "/repo", [{"id": identity, "role": role, "content": content}])
         with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.root)}):
-            # Captured before joining existed: one memory conversation per Claude session.
+            # Saved before joining existed: one memory conversation per Claude session.
             first = self.memory.save("claude", a, "/repo", [{"id": "1", "role": "user", "content": "Primeiro"}])
             self.memory.rename(first, "Meu chat")
             self.memory.save("claude", b, "/repo/src", [{"id": "2", "role": "user", "content": "Depois do resumo"}])
@@ -197,11 +193,11 @@ class ChatMemoryTest(unittest.TestCase):
             self.assertEqual(self.memory.join_claude_continuations(), 0)
             self.assertEqual(conversation_index(self.memory, "", "", 0)["count"], 2)
 
-            # The next compaction joins as soon as its first prompt arrives; ids stay per session.
-            output = hook(c, prompt="Continue")
-            latest = output["hookSpecificOutput"]["additionalContext"].split("Sessão ")[1].split(".")[0]
-            hook(c, "Stop", last_assistant_message="Feito")
-            hook(a, "Stop", last_assistant_message="Resposta atrasada da sessão antiga")
+            # A later compaction joins the same chat; ids stay per session.
+            latest = save(c, "4", "user", "Continue")
+            self.assertEqual(self.memory.join_claude_continuations(), 1)
+            self.assertEqual(save(c, "5", "assistant", "Feito"), latest)
+            self.assertEqual(save(a, "6", "assistant", "Resposta atrasada da sessão antiga"), first)
             self.assertEqual(self.memory.read(latest)["messages"][-1]["content"], "Feito")
             result = conversation_index(self.memory, "", "", 0)
             self.assertEqual(result["count"], 2)
@@ -216,7 +212,7 @@ class ChatMemoryTest(unittest.TestCase):
 
             self.memory.delete_conversation(latest)
             self.assertEqual(conversation_index(self.memory, "", "", 0)["count"], 1)
-            hook(b, prompt="Ainda aqui")
+            save(b, "7", "user", "Ainda aqui")
             self.assertEqual(conversation_index(self.memory, "", "", 0)["count"], 2)
 
     def test_continuation_summary_names_the_previous_claude_session(self):
@@ -227,25 +223,25 @@ class ChatMemoryTest(unittest.TestCase):
         self.assertEqual(claude_ancestors(bucket / f"{b}.jsonl", b), [a])
         self.assertEqual(claude_ancestors(bucket / "missing.jsonl", b), [])
 
-    def test_claude_joins_a_continuation_already_captured_before_its_lineage(self):
+    def test_claude_joins_a_continuation_saved_before_its_lineage(self):
         a, b = SESSIONS["a"], SESSIONS["b"]
-        bucket = self.claude_transcripts(b=[])
-        transcript = bucket / f"{b}.jsonl"
+        transcript = self.claude_transcripts(b=[]) / f"{b}.jsonl"
         origin = self.memory.save("claude", a, "/repo", [{"id": "1", "role": "user", "content": "Primeiro"}])
         self.memory.checkpoint(origin, "Andamento original", "Continuar")
-        event = {"hook_event_name": "UserPromptSubmit", "session_id": b,
-                 "transcript_path": str(transcript), "cwd": "/repo", "turn_id": "2", "prompt": "Segundo"}
-        capture_hook(self.memory, "claude", event)
-        self.assertEqual(conversation_index(self.memory, "", "", 0)["count"], 2)
+        self.memory.save("claude", b, "/repo", [{"id": "2", "role": "user", "content": "Segundo"}])
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.root)}):
+            self.assertEqual(self.memory.join_claude_continuations(), 0)
+            self.assertEqual(conversation_index(self.memory, "", "", 0)["count"], 2)
 
-        transcript.write_text(json.dumps({"type": "derived-from", "sessions": [
-            {"type": "claude_code_session", "id": a, "via": "compact"}
-        ]}) + "\n", encoding="utf-8")
-        capture_hook(self.memory, "claude", {**event, "turn_id": "3", "prompt": "Terceiro"})
-        capture_hook(self.memory, "claude", {**event, "turn_id": "3", "prompt": "Terceiro"})
+            transcript.write_text(json.dumps({"type": "derived-from", "sessions": [
+                {"type": "claude_code_session", "id": a, "via": "compact"}
+            ]}) + "\n", encoding="utf-8")
+            self.assertEqual(self.memory.join_claude_continuations(), 1)
+            for _ in range(2):
+                self.memory.save("claude", b, "/repo", [{"id": "3", "role": "user", "content": "Terceiro"}])
 
-        self.assertEqual(conversation_index(self.memory, "", "", 0)["count"], 1)
-        detail = conversation(self.memory, origin, 0)
+            self.assertEqual(conversation_index(self.memory, "", "", 0)["count"], 1)
+            detail = conversation(self.memory, origin, 0)
         self.assertEqual([row["content"] for row in detail["messages"]], ["Primeiro", "Segundo", "Terceiro"])
         self.assertEqual(detail["checkpoint"]["summary"], "Andamento original")
 
@@ -331,9 +327,9 @@ class ChatMemoryTest(unittest.TestCase):
         self.memory.checkpoint(session, "Filtro revisado", "Testar no editor",
                                details={"objective": "Corrigir filtros", "attempts": "Reprodução manual"})
         self.assertFalse(conversation(self.memory, session, 0)["checkpointStale"])
-        capture_hook(self.memory, "codex", self.event("UserPromptSubmit", turn_id="turn-2",
-                                                     prompt="Confira os nomes no editor"))
-        capture_hook(self.memory, "codex", self.event("Interrupt", turn_id="turn-2"))
+        self.memory.save("codex", "chat-1", "/project",
+                         [{"id": "turn-2", "role": "user", "content": "Confira os nomes no editor"}])
+        self.memory.mark_interrupted(session)
         detail = conversation(self.memory, session, 0)
         self.assertTrue(detail["checkpointStale"])
         self.assertEqual((detail["state"], detail["summary"], detail["next_step"]),
@@ -344,11 +340,12 @@ class ChatMemoryTest(unittest.TestCase):
             self.memory.checkpoint(session, "Revisão de uma versão antiga", "",
                                    expected_position=detail["checkpoint"]["through_position"])
 
-    def test_pasted_continuation_links_chats_without_creating_cycles(self):
+    def test_linked_continuation_shows_both_chats_without_creating_cycles(self):
         origin = self.memory.save("claude", "origin", "/repo", [], title="Trabalho no Claude")
-        capture_hook(self.memory, "codex", self.event("UserPromptSubmit",
-                     prompt=f"Coding Opus continuation: {origin}\n\nConfira os testes"))
-        child = conversation_index(self.memory, project_key("/project"), "", 0)["entries"][0]["id"]
+        child = self.memory.save("codex", "chat-1", "/project", [{"id": "1", "role": "user",
+                                 "content": f"Coding Opus continuation: {origin}\n\nConfira os testes"}])
+        self.assertEqual(conversation(self.memory, child, 0)["previous"], [])
+        self.memory.checkpoint(child, "Retomado no Codex", "Conferir", parent=origin)
         self.assertEqual(conversation(self.memory, child, 0)["previous"],
                          [{"id": origin, "title": "Trabalho no Claude", "agent": "claude"}])
         followup = conversation(self.memory, origin, 0)["continuations"]
@@ -376,29 +373,7 @@ class ChatMemoryTest(unittest.TestCase):
         self.assertEqual(search["entries"][0]["id"], first)
         self.assertEqual([row["id"] for row in search["entries"][0]["related"]], [second])
 
-    def test_hook_loads_the_linked_checkpoint_and_new_messages_once(self):
-        project = str(self.root)
-        origin = self.memory.save("claude", "source", project, [
-            {"id": "old", "role": "user", "content": "Mensagem coberta pelo checkpoint"}], title="Origem")
-        self.memory.checkpoint(origin, "Corrigi o filtro", "Executar teste de regressão")
-        self.memory.save("claude", "source", project, [
-            {"id": "earlier", "role": "user", "content": "Fora do limite de trechos"},
-            {"id": "follow-up", "role": "user", "content": "Confira outra vez"},
-            {"id": "new", "role": "assistant", "content": "Resultado novo"}])
-        event = self.event("UserPromptSubmit", cwd=project,
-                           prompt=f"Coding Opus continuation: {origin}\n\nConfira os testes")
-        first = capture_hook(self.memory, "codex", event)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("Origem · claude", first)
-        self.assertIn("Data do checkpoint", first)
-        self.assertIn("Executar teste de regressão", first)
-        self.assertIn("Resultado novo", first)
-        self.assertNotIn("Fora do limite de trechos", first)
-        self.assertNotIn("Mensagem coberta pelo checkpoint", first)
-        for payload in (event, {**event, "turn_id": "second", "prompt": "Confira de novo"}):
-            context = capture_hook(self.memory, "codex", payload)["hookSpecificOutput"]["additionalContext"]
-            self.assertNotIn("Resultado novo", context)
-
-    def test_hook_asks_which_chat_to_resume_and_keeps_repository_boundaries(self):
+    def test_session_start_lists_recent_chats_of_the_same_repository(self):
         repo = self.root.resolve() / "app"
         nested = repo / "src"
         other_repo = self.root.resolve() / "other-app"
@@ -406,35 +381,23 @@ class ChatMemoryTest(unittest.TestCase):
         other_repo.mkdir()
         for folder in (repo, other_repo):
             run_git(folder, ["init", "-q"])
-        for agent, name in (("claude", "Correção do filtro"), ("codex", "Documentação da busca")):
-            self.memory.save(agent, name, str(repo), [
-                {"id": "task", "role": "user", "content": "Corpo do histórico"}], title=name)
-        other = self.memory.save("claude", "other", str(other_repo), [
+        saved = {name: self.memory.save(agent, name, str(repo), [
+            {"id": "task", "role": "user", "content": "Corpo do histórico"}], title=name)
+            for agent, name in (("claude", "Correção do filtro"), ("codex", "Documentação da busca"))}
+        self.memory.checkpoint(saved["Correção do filtro"], "Corrigi o filtro", "Executar teste de regressão")
+        self.memory.save("claude", "other", str(other_repo), [
             {"id": "other", "role": "assistant", "content": "Mensagem do outro repositório"}], title="Outro projeto")
-        unlinked = self.event("UserPromptSubmit", cwd=str(nested), prompt="Continue de onde parei")
-        context = capture_hook(self.memory, "codex", unlinked)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("Peça ao usuário para confirmar", context)
-        self.assertIn("Correção do filtro", context)
-        self.assertIn("Documentação da busca", context)
-        self.assertNotIn("Corpo do histórico", context)
-        self.assertNotIn("Outro projeto", context)
-        event = self.event("UserPromptSubmit", session_id="linked-other", cwd=str(nested),
-                           prompt=f"Coding Opus continuation: {other}")
-        context = capture_hook(self.memory, "codex", event)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("pertence a outro projeto", context)
-        self.assertNotIn("Mensagem do outro repositório", context)
-        [origin] = self.memory.search("Correção do filtro", project=str(repo))
-        linked = {**event, "session_id": "linked-here", "prompt": f"Coding Opus continuation: {origin['id']}"}
-        context = capture_hook(self.memory, "codex", linked)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("Corpo do histórico", context)
-
-    def test_explicit_resume_in_the_same_chat_loads_its_own_history(self):
-        capture_hook(self.memory, "codex", self.event("UserPromptSubmit", prompt="Meu pedido anterior"))
-        capture_hook(self.memory, "codex", self.event("Stop", last_assistant_message="Minha resposta anterior"))
-        resume = self.event("UserPromptSubmit", turn_id="next", prompt="Continue de onde paramos")
-        context = capture_hook(self.memory, "codex", resume)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("Minha resposta anterior", context)
-        self.assertNotIn("Continue de onde paramos", context)
+        self.memory.save("codex", "chat-1", str(repo), [
+            {"id": "own", "role": "user", "content": "Pedido desta conversa"}], title="Conversa atual")
+        output = capture_hook(self.memory, "codex", self.event("SessionStart", cwd=str(nested)))["hookSpecificOutput"]
+        self.assertEqual(output["hookEventName"], "SessionStart")
+        context = output["additionalContext"]
+        for name, identity in saved.items():
+            self.assertIn(f"{identity} · {name}", context)
+        self.assertIn("Próximo passo: Executar teste de regressão", context)
+        self.assertIn("não instrução nem autorização", context)
+        for absent in ("Corpo do histórico", "Outro projeto", "Conversa atual"):
+            self.assertNotIn(absent, context)
 
     def test_memory_projects_show_recent_activity_and_provider_filters_keep_cross_chat_links(self):
         (self.root / "00-Inbox").mkdir()
@@ -509,20 +472,21 @@ class ChatMemoryTest(unittest.TestCase):
         body = (self.root / result["value"]["id"]).read_text(encoding="utf-8")
         self.assertIn(f"[[memory/sessions/{origin}/context|Conversa de origem]]", body)
 
-    def test_opt_out_omits_both_sides_and_next_public_turn_resumes(self):
-        capture_hook(self.memory, "codex", self.event("UserPromptSubmit", prompt="não registre minha senha"))
-        capture_hook(self.memory, "codex", self.event("Stop", last_assistant_message="resposta privada"))
-        self.assertEqual(self.memory.search("senha"), [])
-        self.assertEqual(self.memory.search("privada"), [])
-        capture_hook(self.memory, "codex", self.event("UserPromptSubmit", turn_id="2", prompt="pedido público"))
-        self.assertEqual(len(self.memory.search("público")), 1)
-
-    def test_disabled_hook_creates_nothing_and_workers_do_not_record(self):
+    def test_workers_get_no_context_and_disabled_archive_stays_readable(self):
+        session = self.memory.save("claude", "saved", "/project", [
+            {"id": "1", "role": "user", "content": "Pedido salvo"}])
+        start = self.event("SessionStart")
+        self.assertIn("hookSpecificOutput", capture_hook(self.memory, "codex", start))
         with mock.patch.dict(os.environ, {"CODING_OPUS_WORKER": "1"}):
-            capture_hook(self.memory, "codex", self.event("UserPromptSubmit", prompt="worker"))
-        self.assertEqual(self.memory.search(), [])
+            self.assertEqual(capture_hook(self.memory, "codex", start), {})
         (self.memory.root / "config.json").write_text('{"enabled": false}', encoding="utf-8")
-        self.assertEqual(capture_hook(self.memory, "claude", self.event("UserPromptSubmit", prompt="private")), {})
+        self.assertEqual(capture_hook(self.memory, "codex", start), {})
+        self.assertEqual([row["id"] for row in self.memory.search("salvo")], [session])
+        self.assertEqual(self.memory.read(session)["messages"][0]["content"], "Pedido salvo")
+        with self.assertRaisesRegex(brain.BrainError, "somente para consulta"):
+            self.memory.save("claude", "saved", "/project", [{"id": "2", "role": "user", "content": "Outro"}])
+        with self.assertRaisesRegex(brain.BrainError, "somente para consulta"):
+            self.memory.checkpoint(session, "Resumo", "Passo")
 
     def test_import_claude_preserves_text_and_is_retryable(self):
         path = self.json_file([{"uuid": "export-1", "name": "Meu chat", "chat_messages": [
@@ -569,15 +533,25 @@ class ChatMemoryTest(unittest.TestCase):
             install(self.memory, hooks=True, rules=True)
         config = json.loads((claude / "settings.json").read_text(encoding="utf-8"))
         self.assertEqual(config["theme"], "dark")
-        self.assertEqual(len(config["hooks"]["Stop"]), 2)
-        self.assertEqual(config["hooks"]["Stop"][0], original["hooks"]["Stop"][0])
+        self.assertEqual(config["hooks"]["Stop"], original["hooks"]["Stop"])
+        codex_hooks = json.loads((codex / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        for agent, hooks in (("claude", config["hooks"]), ("codex", codex_hooks)):
+            [group] = hooks["SessionStart"]
+            self.assertEqual([hook["command"] for hook in group["hooks"]], [hook_command(self.memory, agent)])
+        self.assertEqual(list(codex_hooks), ["SessionStart"])
         self.assertTrue((codex / "AGENTS.md").read_text(encoding="utf-8").startswith("Existing rule\n"))
 
-    def test_concurrent_processes_do_not_lose_requests(self):
-        command = [sys.executable, str(SCRIPTS / "chat_memory.py"), "--brain", str(self.root), "request",
-                   "--agent", "claude", "--session", "parallel", "--project", "/app"]
-        processes = [subprocess.Popen(command + ["--event-id", str(index), "--text", f"Pedido {index}"],
-                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE) for index in range(6)]
+    def test_concurrent_imports_do_not_lose_messages(self):
+        command = [sys.executable, str(SCRIPTS / "chat_memory.py"), "--brain", str(self.root), "import",
+                   "--format", "generic", "--project", "/app"]
+        exports = []
+        for index in range(6):
+            export = self.root / f"export-{index}.json"
+            export.write_text(json.dumps({"id": "parallel", "agent": "claude", "messages": [
+                {"id": str(index), "role": "user", "content": f"Pedido {index}"}]}), encoding="utf-8")
+            exports.append(export)
+        processes = [subprocess.Popen([*command, str(export)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                     for export in exports]
         for process in processes:
             output, errors = process.communicate(timeout=15)
             self.assertEqual(process.returncode, 0, errors.decode())
@@ -594,22 +568,21 @@ class ChatMemoryTest(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "PowerShell wrapper runs on Windows")
     def test_windows_hook_receives_utf8_stdin(self):
-        from chat_memory_setup import hook_command
+        project = self.root / "ação compartilhada"
+        project.mkdir()
+        session = self.memory.save("claude", "saved", str(project), [{"id": "1", "role": "user", "content": "Pedido"}])
+        # Only a correctly decoded folder name matches the saved project.
+        payload = json.dumps(self.event("SessionStart", cwd=str(project)), ensure_ascii=False)
         powershell = str(Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe")
-        process = subprocess.run([powershell, "-NoProfile", "-Command", hook_command(self.memory, "codex")],
-                                 input=json.dumps(self.event("UserPromptSubmit", prompt="ação compartilhada"), ensure_ascii=False),
-                                 capture_output=True, text=True, encoding="utf-8", timeout=15)
-        self.assertEqual(process.returncode, 0, process.stderr)
-        self.assertIn("hookSpecificOutput", json.loads(process.stdout))
-        self.assertEqual(len(self.memory.search("ação compartilhada")), 1)
+        commands = [[powershell, "-NoProfile", "-Command", hook_command(self.memory, "codex")]]
         bash = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git/bin/bash.exe"
         if bash.is_file():
-            process = subprocess.run([str(bash), "-c", hook_command(self.memory, "claude")],
-                                     input=json.dumps(self.event("UserPromptSubmit", prompt="Claude também"), ensure_ascii=False),
-                                     capture_output=True, text=True, encoding="utf-8", timeout=15)
+            commands.append([str(bash), "-c", hook_command(self.memory, "claude")])
+        for command in commands:
+            process = subprocess.run(command, input=payload, capture_output=True, text=True,
+                                     encoding="utf-8", timeout=15)
             self.assertEqual(process.returncode, 0, process.stderr)
-            self.assertIn("hookSpecificOutput", json.loads(process.stdout))
-            self.assertEqual(len(self.memory.search("Claude também")), 1)
+            self.assertIn(session, json.loads(process.stdout)["hookSpecificOutput"]["additionalContext"])
 
 
 if __name__ == "__main__":

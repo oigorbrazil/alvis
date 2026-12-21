@@ -175,7 +175,7 @@ class RobustnessTest(unittest.TestCase):
         self.call("mode", "on", "--cwd", project)
         data = json.dumps({"cwd": str(project)}, ensure_ascii=False).encode("utf-8")
         with mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(data), encoding="cp1252")):
-            self.assertIn("Coding Opus", self.call("hook")[1])
+            self.assertIn("Alvis", self.call("hook")[1])
 
     def test_plain_run_dir_becomes_current(self):
         _, _, run = self.run_plan()

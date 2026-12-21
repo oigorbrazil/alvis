@@ -5,7 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 
-namespace OpusAgent.Native;
+namespace Alvis.Native;
 public partial class MainWindow
 {
  JsonNode notesCatalog=new JsonObject();
@@ -22,7 +22,7 @@ public partial class MainWindow
  bool NoteDirty=>noteEditing&&noteEditor is not null&&noteEditor.Text!=S(currentNote,"text");
  bool LeaveNote()
  {
-  if(NoteDirty&&MessageBox.Show(this,"Sair da edição e descartar as alterações não salvas?","Nota em edição",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return false;
+  if(NoteDirty&&InApp.Show(this,"Sair da edição e descartar as alterações não salvas?","Nota em edição",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return false;
   return true;
  }
  async Task Notes(string query="",string group="",int number=0)
@@ -32,7 +32,7 @@ public partial class MainWindow
   notesCatalog=await Library(new{kind="notes",action="list",query,group,page=number});
   noteEditing=false;
   if(currentNote is not null&&!Rows(notesCatalog,"entries").Any(n=>S(n,"id")==S(currentNote,"id")))currentNote=null;
-  RenderNotes();
+  LightBrain();RenderNotes();_=LoadBrain();
  }
  void RenderNotes()
  {
@@ -41,8 +41,8 @@ public partial class MainWindow
   Group("","Todas as notas");foreach(var group in Rows(notesCatalog,"groups"))Group(S(group,"id"),S(group,"label"));
   var list=new DockPanel();var top=new DockPanel{Margin=new Thickness(9,0,0,10)};
   var tools=new StackPanel{Orientation=Orientation.Horizontal};tools.Children.Add(IconButton("folder","Abrir pasta do Second Brain",async()=>{await Library(new{kind="notes",action="reveal"});}));tools.Children.Add(IconButton("refresh","Atualizar notas",()=>Notes(notesQuery,notesGroup,notesPage)));
-  var create=IconButton("plus","Nova nota",NewNote,34);create.Content=Symbol("plus",17,Tone("Surface"));create.Background=Tone("Ink");create.Margin=new Thickness(6,0,0,0);Corner.SetRadius(create,new CornerRadius(17));tools.Children.Add(create);
-  DockPanel.SetDock(tools,Dock.Right);top.Children.Add(tools);top.Children.Add(OneLine(Label("Second Brain",15,true)));DockPanel.SetDock(top,Dock.Top);list.Children.Add(top);
+  var create=IconButton("plus","Nova nota",NewNote,32);create.Content=Symbol("plus",18,Tone("Surface"));create.Background=Tone("Ink");create.Margin=new Thickness(6,0,0,0);Corner.SetRadius(create,new CornerRadius(17));tools.Children.Add(create);
+  DockPanel.SetDock(tools,Dock.Right);top.Children.Add(tools);top.Children.Add(OneLine(Label("Cérebro",15,true)));DockPanel.SetDock(top,Dock.Top);list.Children.Add(top);
   var (search,input)=SearchBox("Buscar notas...");notesSearch=input;input.Text=notesQuery;input.MaxLength=300;input.ToolTip="Buscar por título ou conteúdo";input.KeyDown+=async(_,e)=>{if(e.Key==Key.Enter){e.Handled=true;await Run(()=>Notes(input.Text,notesGroup));}};
   notesSearchButton=IconButton("search","Buscar notas",()=>Notes(input.Text,notesGroup));notesSearchButton.Margin=new Thickness(6,0,0,0);
   var searchRow=new DockPanel();DockPanel.SetDock(notesSearchButton,Dock.Right);searchRow.Children.Add(notesSearchButton);searchRow.Children.Add(search);DockPanel.SetDock(searchRow,Dock.Top);list.Children.Add(searchRow);DockPanel.SetDock(sections,Dock.Top);list.Children.Add(sections);
@@ -53,7 +53,7 @@ public partial class MainWindow
   var rows=new StackPanel();noteRows.Clear();
   foreach(var note in Rows(notesCatalog,"entries")) {
    var name=OneLine(Label(S(note,"title"),13.5,true));var meta=Muted(DateLabel(S(note,"updated")),12);meta.Margin=new Thickness(0,3,0,0);
-   var button=Plain(Stack(name,meta),S(note,"title"),()=>OpenNote(S(note,"id")));button.ToolTip=S(note,"title");button.HorizontalContentAlignment=HorizontalAlignment.Stretch;button.Padding=new Thickness(10,8,10,8);button.Margin=new Thickness(0,0,0,2);Corner.SetRadius(button,new CornerRadius(10));rows.Children.Add(button);noteRows[S(note,"id")]=button;
+   var button=Plain(Stack(name,meta),S(note,"title"),()=>OpenNote(S(note,"id")));button.ToolTip=S(note,"title");button.HorizontalContentAlignment=HorizontalAlignment.Stretch;button.Padding=new Thickness(8,6,8,6);button.Margin=new Thickness(0,0,0,2);Corner.SetRadius(button,new CornerRadius(10));rows.Children.Add(button);var id=S(note,"id");noteRows[id]=button;button.MouseEnter+=(_,_)=>brain?.Point(id);button.MouseLeave+=(_,_)=>brain?.Point("");
   }
   if(rows.Children.Count==0){var empty=Muted(notesQuery==""?"Nenhuma nota nesta seção.":"Nenhuma nota corresponde à busca.");empty.Margin=new Thickness(8,12,8,0);rows.Children.Add(empty);}
   notesList=new ScrollViewer{Content=rows};list.Children.Add(notesList);noteReader=new ContentControl{Focusable=false};
@@ -68,24 +68,24 @@ public partial class MainWindow
  {
   if(noteReader is null)return;
   foreach(var entry in noteRows){bool selected=entry.Key==S(currentNote,"id");entry.Value.Background=selected?Tone("Selection"):Brushes.Transparent;}
-  if(currentNote is null){noteReader.Content=NoteSurface(EmptyPanel("book","Abra uma nota","Escolha uma nota na lista para consultar suas decisões e referências.",ActionButton("Criar nota","plus",NewNote,true)));return;}
-  var frame=new DockPanel();var heading=new DockPanel{Margin=new Thickness(0,0,0,4)};var actions=new WrapPanel();
+  if(currentNote is null){noteReader.Content=BrainPage();return;}
+  var frame=new DockPanel();brainBack=ActionButton("Cérebro","back",ShowBrain);brainBack.ToolTip="Ver todas as notas no cérebro";brainBack.HorizontalAlignment=HorizontalAlignment.Left;brainBack.Margin=new Thickness(-8,-10,0,10);brainBack.Background=Brushes.Transparent;brainBack.BorderThickness=new Thickness(0);DockPanel.SetDock(brainBack,Dock.Top);frame.Children.Add(brainBack);var heading=new DockPanel{Margin=new Thickness(0,0,0,4)};var actions=new WrapPanel();
   if(noteEditing){
    notesSave=ActionButton("Salvar","check",SaveNote,true);actions.Children.Add(notesSave);actions.Children.Add(Button("Cancelar",()=>{if(LeaveNote()){noteEditing=false;RenderNote();}return Task.CompletedTask;}));
   }else{
    var copyNote=IconButton("copy","Copiar nota",()=>{Clipboard.SetText(S(currentNote,"text"));status.Text="Nota copiada.";return Task.CompletedTask;});copyNote.Margin=new Thickness(0,0,4,8);actions.Children.Add(copyNote);notesEdit=ActionButton("Editar","pencil",()=>{noteEditing=true;RenderNote();noteEditor?.Focus();return Task.CompletedTask;});actions.Children.Add(notesEdit);
   }
-  DockPanel.SetDock(actions,Dock.Right);heading.Children.Add(actions);var title=Label(S(currentNote,"title"),24,true);title.Margin=new Thickness(0,0,12,0);heading.Children.Add(title);DockPanel.SetDock(heading,Dock.Top);frame.Children.Add(heading);
-  var location=Muted(S(currentNote,"id"),12);location.Margin=new Thickness(0,0,0,20);DockPanel.SetDock(location,Dock.Top);frame.Children.Add(location);
+  DockPanel.SetDock(actions,Dock.Right);heading.Children.Add(actions);var title=Label(S(currentNote,"title"),22,true);title.Margin=new Thickness(0,0,12,0);heading.Children.Add(title);DockPanel.SetDock(heading,Dock.Top);frame.Children.Add(heading);
+  var location=Muted(S(currentNote,"id"),12);location.Margin=new Thickness(0,0,0,16);DockPanel.SetDock(location,Dock.Top);frame.Children.Add(location);
   if(noteEditing){noteEditor=new TextBox{Text=S(currentNote,"text"),AcceptsReturn=true,AcceptsTab=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalAlignment=HorizontalAlignment.Stretch,VerticalAlignment=VerticalAlignment.Stretch,Margin=new Thickness(0),Padding=new Thickness(16),FontSize=14};System.Windows.Automation.AutomationProperties.SetName(noteEditor,"Conteúdo da nota");frame.Children.Add(noteEditor);}
-  else {var document=MarkdownView.Render(S(currentNote,"text"));frame.Children.Add(new ScrollViewer{Content=document});}
+  else {var document=MarkdownView.Render(S(currentNote,"text"));var reading=Stack(document);if(LinkedNotes(S(currentNote,"id")) is UIElement linked)reading.Children.Add(linked);frame.Children.Add(new ScrollViewer{Content=reading});}
   noteReader.Content=NoteSurface(frame);
  }
- static Border NoteSurface(UIElement child)=>new(){Child=child,MaxWidth=844,Padding=new Thickness(32,28,32,16)};
+ static Border NoteSurface(UIElement child)=>new(){Child=child,MaxWidth=844,Padding=new Thickness(24,22,24,16)};
  async Task SaveNote()
  {
   if(currentNote is null||noteEditor is null)return;
-  var updated=await Library(new{kind="notes",action="update",id=S(currentNote,"id"),revision=S(currentNote,"revision"),text=noteEditor.Text});currentNote=updated;noteEditing=false;RenderNote();status.Text="Nota salva.";
+  var updated=await Library(new{kind="notes",action="update",id=S(currentNote,"id"),revision=S(currentNote,"revision"),text=noteEditor.Text});currentNote=updated;noteEditing=false;RenderNote();status.Text="Nota salva.";_=LoadBrain();
  }
  async Task NewNote()
  {

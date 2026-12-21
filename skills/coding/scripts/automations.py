@@ -1,4 +1,4 @@
-"""Scheduled agent tasks for Coding Opus, modeled on Orca automations.
+"""Scheduled agent tasks for Alvis, modeled on Orca automations.
 
 An automation runs a prompt with an agent in one or more local folders (one task
 per project, each with its own history entry) on a schedule
@@ -7,6 +7,7 @@ checks the schedule while it runs and records each run in the automation history
 A precheck command gates scheduled runs only; "run now" bypasses it.
 A run missed while the service was off runs once if it is still within the grace window, and is
 otherwise recorded as skipped_missed.
+An automation with a `profile` belongs to an agent of the app: see agent_automations.py.
 """
 
 import argparse
@@ -24,7 +25,6 @@ import uuid
 AGENTS = ("claude", "codex")
 MODES = ("read-only", "write")
 PRESETS = ("hourly", "daily", "weekdays", "weekly", "cron")
-FINAL = ("completed", "dispatch_failed", "skipped_precheck", "skipped_missed", "skipped_unavailable", "skipped_no_changes")
 TASK_STATUS = {"starting": "running", "running": "running", "stopping": "running", "needs_input": "needs_input",
                "completed": "completed", "failed": "failed", "stopped": "stopped"}
 DEFAULT_GRACE_MINUTES = 60
@@ -148,15 +148,19 @@ def describe(item):
 
 COLUMNS = ("id", "name", "prompt", "agent", "project", "mode", "model", "playbook", "isolate", "preset", "cron",
            "enabled", "precheck", "precheck_timeout", "grace_minutes", "reuse_session", "next_run", "last_run",
-           "last_session", "created", "updated", "projects", "check_mode", "check_script")
+           "last_session", "created", "updated", "projects", "check_mode", "check_script", "profile")
 BOOLEAN = ("isolate", "enabled", "reuse_session")
 
 
 class Automations:
     """Automations and their run history, stored alongside the job history."""
 
-    def __init__(self, home, config_reader=None):
+    def __init__(self, home, config_reader=None, agents=None):
         self.home = Path(home)
+        if agents is None:
+            from agent_automations import LinkedAgents
+            agents = LinkedAgents(self.home.parent)
+        self.agents = agents
         self.path = self.home / "automations.sqlite3"
         self.read_config = config_reader or (lambda: json.loads((self.home / "config.json").read_text(encoding="utf-8")))
         self.lock = threading.Lock()
@@ -182,8 +186,10 @@ class Automations:
                 db.execute("ALTER TABLE automations ADD COLUMN projects TEXT")
             if "project" not in {row[1] for row in db.execute("PRAGMA table_info(runs)")}:
                 db.execute("ALTER TABLE runs ADD COLUMN project TEXT")
+            if "chat" not in {row[1] for row in db.execute("PRAGMA table_info(runs)")}:
+                db.execute("ALTER TABLE runs ADD COLUMN chat TEXT")
             existing = {row[1] for row in db.execute('PRAGMA table_info(automations)')}
-            for column, definition in (('check_mode', "TEXT NOT NULL DEFAULT 'none'"), ('check_script', 'TEXT')):
+            for column, definition in (('check_mode', "TEXT NOT NULL DEFAULT 'none'"), ('check_script', 'TEXT'), ('profile', 'TEXT')):
                 if column not in existing:
                     db.execute(f'ALTER TABLE automations ADD COLUMN {column} {definition}')
             db.execute('CREATE TABLE IF NOT EXISTS check_states(automation_id TEXT, project TEXT, fingerprint TEXT, PRIMARY KEY(automation_id,project))')
@@ -246,6 +252,16 @@ class Automations:
             raise AutomationError("Dê um nome de até 120 caracteres.")
         if not 1 <= len(prompt) <= 50000:
             raise AutomationError("Escreva o pedido para o agente.")
+        profile = str(merged.get("profile") or "").strip() or None
+        linked = self.agents.find(profile) if profile else None
+        if profile:
+            if not linked or linked["trashed"]:
+                raise AutomationError("Este agente não está mais disponível. Escolha outro.")
+            if len(prompt) > 24000:
+                raise AutomationError("Para um agente, o pedido vai até 24000 caracteres.")
+            # It works where the agent works; these two only describe it until the next run looks again.
+            merged["agent"] = linked["provider"]
+            data = {**data, "projects": [linked["path"]]}
         if merged.get("agent") not in AGENTS:
             raise AutomationError("Escolha claude ou codex.")
         mode = merged.get("mode") or "read-only"
@@ -268,6 +284,8 @@ class Automations:
         isolate = bool(merged.get("isolate"))
         if isolate and mode != "write":
             raise AutomationError("Uma worktree por execução só faz sentido no modo de edição.")
+        if isolate and profile:
+            raise AutomationError("Um agente trabalha na pasta dele. Para usar uma worktree, escolha um provedor sem agente.")
         reuse = bool(merged.get("reuse_session"))
         if reuse and isolate:
             raise AutomationError("Reaproveitar a sessão não combina com uma worktree nova por execução.")
@@ -304,7 +322,7 @@ class Automations:
                 "model": model, "playbook": None, "isolate": int(isolate), "preset": merged.get("preset") or "daily",
                 "cron": cron, "enabled": int(merged.get("enabled", True) is not False), "precheck": precheck,
                 "precheck_timeout": timeout, "grace_minutes": grace, "reuse_session": int(reuse),
-                'check_mode': check_mode, 'check_script': check_script}
+                'check_mode': check_mode, 'check_script': check_script, 'profile': profile}
 
     def create(self, data, now=None):
         now = now or local_now()
@@ -318,19 +336,24 @@ class Automations:
     def edit(self, automation_id, data, now=None):
         now = now or local_now()
         current = self.show(automation_id)
+        if data == {"enabled": False}:  # pausing works even after the folder or the agent is gone
+            with self.lock, self.db() as db:
+                db.execute("UPDATE automations SET enabled=0,next_run=NULL,updated=? WHERE id=?", (stamp(now), automation_id))
+            return self.show(automation_id)
         item = self.validate(data, current)
         if item["enabled"] and (item["cron"] != current["cron"] or not current["enabled"] or not current["next_run"]):
             item["next_run"] = stamp(next_occurrence(item["cron"], now))
         elif not item["enabled"]:
             item["next_run"] = None
-        if (item["reuse_session"] == 0 or json.loads(item["projects"]) != current["projects"]
-                or item["agent"] != current["agent"]):
+        # A linked automation keeps its conversation when only the agent's folder or provider changed.
+        if (item["reuse_session"] == 0 or item["profile"] != current["profile"] or not item["profile"] and
+                (json.loads(item["projects"]) != current["projects"] or item["agent"] != current["agent"])):
             item["last_session"] = None
         item["updated"] = stamp(now)
         with self.lock, self.db() as db:
             db.execute(f"UPDATE automations SET {','.join(key + '=?' for key in item)} WHERE id=?",
                        (*item.values(), automation_id))
-            if any(item.get(key) != current.get(key) for key in ('prompt', 'agent', 'check_mode', 'check_script')):
+            if any(item.get(key) != current.get(key) for key in ('prompt', 'agent', 'profile', 'check_mode', 'check_script')):
                 db.execute('DELETE FROM check_states WHERE automation_id=?', (automation_id,))
         return self.show(automation_id)
 
@@ -353,8 +376,10 @@ class Automations:
             items = [self.row(raw) for raw in db.execute("SELECT * FROM automations ORDER BY name COLLATE NOCASE, id")]
             last = {raw["automation_id"]: dict(raw) for raw in db.execute("""
                 SELECT * FROM runs WHERE rowid IN (SELECT MAX(rowid) FROM runs GROUP BY automation_id)""")}
-        tasks = self.task_states([run["task_id"] for run in last.values() if run.get("task_id")])
+        tasks = self.task_states(last.values())
+        agents = {agent["id"]: agent for agent in self.agents.listed()} if any(item["profile"] for item in items) else {}
         for item in items:
+            item["linked"] = agents.get(item["profile"])
             run = last.get(item["id"])
             item["last"] = self.with_task(run, tasks) if run else None
         return items
@@ -380,11 +405,22 @@ class Automations:
             else:
                 rows = db.execute("SELECT * FROM runs ORDER BY rowid DESC LIMIT ?", (limit,)).fetchall()
         runs = [dict(row) for row in rows]
-        tasks = self.task_states([run["task_id"] for run in runs if run.get("task_id")])
+        tasks = self.task_states(runs)
         return [self.with_task(run, tasks) for run in runs]
 
-    def task_states(self, task_ids):
-        """States and short results of dispatched runs, read from the RemoteJobs database."""
+    def notices(self):
+        """What the window needs to announce the latest runs, without the requests or their results."""
+        with self.db() as db:
+            names = dict(db.execute("SELECT id,name FROM automations").fetchall())
+        return [{"id": run["id"], "turn": run.get("turn") or run["id"], "name": names[run["automation_id"]], "status": run["status"], "created": run["created"]}
+                for run in self.runs(limit=60) if run["automation_id"] in names]
+
+    def task_states(self, runs):
+        """States and short results of dispatched runs, by task or, for an agent's request, by run."""
+        linked = self.agents.states([run["id"] for run in runs if run.get("chat")])
+        return {**linked, **self.own_states([run["task_id"] for run in runs if run.get("task_id")])}
+
+    def own_states(self, task_ids):
         jobs = self.home / "jobs.sqlite3"
         if not task_ids or not jobs.is_file():
             return {}
@@ -395,6 +431,12 @@ class Automations:
 
     @staticmethod
     def with_task(run, tasks):
+        if run.get("chat"):
+            state = tasks.get(run["id"])
+            if not state:
+                return {**run, "status": "removed", "chat": None}
+            return {**run, "status": state["status"], "detail": run["detail"] or state["error"], "result": state["result"],
+                    "turn": state["turn"]}
         task = tasks.get(run.get("task_id")) if run.get("task_id") else None
         if run["status"] == "dispatched" and task:
             run = {**run, "status": TASK_STATUS.get(task["state"], task["state"]),
@@ -404,12 +446,12 @@ class Automations:
     # --- Host side ------------------------------------------------------------------------------
 
     def record(self, automation_id, trigger, status, scheduled_for=None, task_id=None, detail=None, now=None,
-               project=None):
-        run_id = str(uuid.uuid4())
+               project=None, run_id=None, chat=None):
+        run_id = run_id or str(uuid.uuid4())
         with self.db() as db:
-            db.execute("INSERT INTO runs(id,automation_id,trigger,scheduled_for,created,status,task_id,detail,project) "
-                       "VALUES(?,?,?,?,?,?,?,?,?)", (run_id, automation_id, trigger, scheduled_for, stamp_seconds(now),
-                                                     status, task_id, (detail or "")[:2000] or None, project))
+            db.execute("INSERT INTO runs(id,automation_id,trigger,scheduled_for,created,status,task_id,detail,project,chat) "
+                       "VALUES(?,?,?,?,?,?,?,?,?,?)", (run_id, automation_id, trigger, scheduled_for, stamp_seconds(now),
+                                                       status, task_id, (detail or "")[:2000] or None, project, chat))
             self.trim(db, automation_id)
         return run_id
 
@@ -418,6 +460,22 @@ class Automations:
         db.execute("""DELETE FROM runs WHERE automation_id=? AND id NOT IN (
             SELECT id FROM runs WHERE automation_id=? ORDER BY rowid DESC LIMIT ?)
             AND status NOT IN ('queued')""", (automation_id, automation_id, RUNS_KEPT))
+
+    def open_requests(self, automation_id=None):
+        """The latest request of each linked automation, which is the only one that can be unfinished."""
+        with self.db() as db:
+            return [row["id"] for row in db.execute("""SELECT id FROM runs WHERE rowid IN (
+                SELECT MAX(rowid) FROM runs WHERE chat IS NOT NULL AND (? IS NULL OR automation_id=?) GROUP BY automation_id)""",
+                                                    (automation_id, automation_id))]
+
+    def agent_unavailable(self, item, agent):
+        """Why the agent cannot take this run now: (status, detail), or None."""
+        if not agent or agent["trashed"]:
+            return "skipped_agent", "O agente está na Lixeira." if agent else "O agente foi excluído."
+        if any(state["status"] in ("waiting", "running", "needs_input")
+               for state in self.agents.states(self.open_requests(item["id"])).values()):
+            return "skipped_busy", "A execução anterior ainda não terminou."
+        return None
 
     def precheck(self, item, path):
         try:
@@ -433,15 +491,34 @@ class Automations:
             return f"A pré-checagem saiu com código {done.returncode}." + (f" {tail}" if tail else "")
         return None
 
+    @staticmethod
+    def start_task(item, path, jobs, request):
+        from remote_jobs import RemoteError
+        # A session left by a retired multi-phase plan cannot represent the entire task.
+        session = item["last_session"] if item["reuse_session"] and not item["playbook"] else None
+        options = {"isolate": item["isolate"], "folder": str(path)}
+        try:
+            return jobs.start(str(path), item["agent"], item["prompt"], request, item["mode"], item["model"], session, **options)
+        except RemoteError:
+            if not session:
+                raise
+            return jobs.start(str(path), item["agent"], item["prompt"], request + "-fresh", item["mode"], item["model"],
+                              None, **options)
+
     def dispatch(self, item, jobs, config, trigger, scheduled_for=None, run_id=None, now=None, project=None):
         """Start one run in one folder. Returns (status, task_id, detail) and records it."""
         from remote_jobs import RemoteError  # the host already imports it; keep this module light elsewhere
         project = project or item["projects"][0]
-        path = self.folder_of(project, config)
+        agent = self.agents.find(item["profile"]) if item["profile"] else None
+        path = Path(agent["path"]) if agent else self.folder_of(project, config)
         path = path.resolve() if path is not None and path.is_dir() else None
-        status, task_id, detail = "dispatched", None, None
+        status, task_id, detail, chat = "dispatched", None, None, None
+        identity = run_id or str(uuid.uuid4())
         fingerprint = None
-        if path is None:
+        refusal = self.agent_unavailable(item, agent) if item["profile"] else None
+        if refusal:
+            status, detail = refusal
+        elif path is None:
             status, detail = "skipped_unavailable", "A pasta não existe mais."
         elif trigger == "schedule" and item["precheck"]:
             detail = self.precheck(item, path)
@@ -464,22 +541,14 @@ class Automations:
                 # A failed check must not silently suppress potentially important work.
                 detail = 'Checagem indisponível; o agente executará normalmente. ' + str(error)[:250]
         if status == "dispatched":
-            request = "automation-" + (run_id or str(uuid.uuid4()))
-            # A session left by a retired multi-phase plan cannot represent the entire task.
-            session = item["last_session"] if item["reuse_session"] and not item["playbook"] else None
             try:
-                try:
-                    task = jobs.start(str(path), item["agent"], item["prompt"], request, item["mode"], item["model"],
-                                      session, isolate=item["isolate"], folder=str(path))
-                except RemoteError:
-                    if not session:
-                        raise
-                    task = jobs.start(str(path), item["agent"], item["prompt"], request + "-fresh", item["mode"],
-                                      item["model"], None, isolate=item["isolate"],
-                                      folder=str(path))
-                task_id = task["id"]
+                if agent:  # its own queue decides when the request starts; the run keeps the request's id
+                    chat = session = self.agents.send(agent, item, identity)
+                else:
+                    task = self.start_task(item, path, jobs, "automation-" + identity)
+                    task_id, session = task["id"], task.get("session_id")
                 with self.db() as db:
-                    db.execute("UPDATE automations SET last_session=? WHERE id=?", (task.get("session_id"), item["id"]))
+                    db.execute("UPDATE automations SET last_session=? WHERE id=?", (session, item["id"]))
                     if fingerprint:
                         db.execute('INSERT INTO check_states VALUES(?,?,?) ON CONFLICT(automation_id,project) DO UPDATE SET fingerprint=excluded.fingerprint', (item['id'], project, fingerprint))
             except RemoteError as error:
@@ -488,9 +557,9 @@ class Automations:
         with self.db() as db:
             db.execute("UPDATE automations SET last_run=? WHERE id=?", (stamp_seconds(now), item["id"]))
             if run_id:
-                db.execute("UPDATE runs SET status=?,task_id=?,detail=? WHERE id=?", (status, task_id, detail, run_id))
+                db.execute("UPDATE runs SET status=?,task_id=?,detail=?,chat=? WHERE id=?", (status, task_id, detail, chat, run_id))
         if not run_id:
-            self.record(item["id"], trigger, status, scheduled_for, task_id, detail, now, project)
+            self.record(item["id"], trigger, status, scheduled_for, task_id, detail, now, project, identity, chat)
         return status, task_id, detail
 
     def tick(self, jobs, now=None):
@@ -540,10 +609,11 @@ def stamp_seconds(now=None):
 
 def main(argv=None):
     from remote_jobs import task_store_home
-    parser = argparse.ArgumentParser(description="Automações agendadas da Coding Opus")
+    parser = argparse.ArgumentParser(description="Automações agendadas da Alvis")
     parser.add_argument("--home", type=Path, default=task_store_home())
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list")
+    commands.add_parser("agents", help="agentes do Alvis que podem receber uma automação")
     for name in ("show", "remove", "run"):
         commands.add_parser(name).add_argument("id")
     history = commands.add_parser("runs")
@@ -556,6 +626,7 @@ def main(argv=None):
         command.add_argument("--name")
         command.add_argument("--prompt")
         command.add_argument("--agent", choices=AGENTS)
+        command.add_argument("--agent-id", dest="profile", help="agente do Alvis (veja o comando agents); vazio desliga")
         command.add_argument("--project", action="append", dest="projects",
                              help="repita para rodar em mais de um projeto")
         command.add_argument("--mode", choices=MODES)
@@ -579,6 +650,9 @@ def main(argv=None):
     try:
         if args.command == "list":
             result = store.listed()
+        elif args.command == "agents":
+            result = [{key: agent[key] for key in ("id", "name", "provider", "workspace_name")}
+                      for agent in store.agents.listed() if not agent["trashed"]]
         elif args.command == "show":
             result = store.show(args.id)
         elif args.command == "remove":
@@ -590,7 +664,7 @@ def main(argv=None):
         elif args.command == "runs":
             result = store.runs(args.id, args.limit)
         else:
-            data = {key: getattr(args, key) for key in ("name", "prompt", "agent", "projects", "mode", "model",
+            data = {key: getattr(args, key) for key in ("name", "prompt", "agent", "profile", "projects", "mode", "model",
                                                          "preset", "cron", "precheck", "precheck_timeout", "check_mode", "check_script", "grace_minutes",
                                                          "isolate", "reuse_session") if getattr(args, key) is not None}
             if args.time:

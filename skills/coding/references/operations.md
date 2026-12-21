@@ -86,7 +86,7 @@ remains available with its original full-check behavior.
 
 Before each wave run `usage`. It reads Claude quota from each worker's `rate_limit_event` (only
 as fresh as the last Claude worker) and Codex quota freshly from its own session files, without
-Coding Opus. `usage --refresh-claude` reads Claude now with a one-line Haiku call, for when Claude's
+Alvis. `usage --refresh-claude` reads Claude now with a one-line Haiku call, for when Claude's
 reading is missing or stale. `coding-opus-usage.json` next to the policy caches the readings and the
 per-wave samples behind `dry-run`'s `quotaForecast`. Each provider/window has `usedPercent`,
 `resetsAt`, `ageMinutes`, `low` (>= the active `quota.criticalThreshold`), `blocked`
@@ -101,7 +101,7 @@ its credentials, and starts the CLI's own login; `account list` shows each accou
 quota, and `usage` reports their readings under `accounts` keyed `provider@name`. The default
 account is the CLI's own environment and is named `default` in orders and plans.
 
-The default order starts with the CLI login followed by accounts added in Coding Opus.
+The default order starts with the CLI login followed by accounts added in Alvis.
 
 `run` and `run --detach` exit with an error naming the provider, window, percent and reset time
 when a worker's provider is blocked, and a running wave skips its queued workers on a provider
@@ -357,7 +357,7 @@ and what remains, and `--clear` removes them. Waves are counted after they finis
 at a time in a folder.
 
 The saved policy can hold the same fields as defaults (`policy set --max-calls 4`); a plan
-overrides them field by field. When Coding Opus is installed, its Orchestration preferences own the
+overrides them field by field. When Alvis is installed, its Orchestration preferences own the
 backend, default runner strategy, provider switching, conserved provider and concurrency, and put the
 preferred provider first in the saved order; budgets, legacy `policy.modelTiers` overrides and
 the rest of the order stay as `policy set` left them. New tiers belong in the playbooks copy.

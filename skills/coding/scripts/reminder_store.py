@@ -1,4 +1,4 @@
-"""Persistent reminders for the Coding Opus editor."""
+"""Persistent reminders for the Alvis editor."""
 
 from datetime import date
 import uuid

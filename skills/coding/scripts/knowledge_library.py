@@ -15,6 +15,7 @@ import sys
 import threading
 
 import brain
+from brain_map import NoteMap
 from orchestrate import atomic_write_text
 from reminder_store import reminders
 from second_brain_review import review_transaction, snapshot
@@ -176,14 +177,15 @@ def note_index(root, group, query, page):
     return {
         "groups": [{"id": folder, "label": headline(folder), "count": counts[folder]} for folder in groups],
         "count": sum(counts.values()), "total": len(entries), "entries": entries[start:start + PAGE_SIZE],
+        "found": [entry["id"] for entry in entries] if words else None,
     }
 
 
 def memory_switch(memory, exists, on):
-    """Turn chat memory on or off from the editor, like `memory on|off`.
+    """Allow or stop writes to the conversation archive, like `chat_memory.py enable|disable`.
 
-    On: enable it and install the capture hooks and the rules in Claude Code and Codex.
-    Off: stop capturing; the history and the hooks stay, and the hooks skip a disabled memory.
+    On: allow checkpoints and imports, and install the SessionStart hook and the rules in Claude Code and Codex.
+    Off: the archive becomes read-only; the history, the hook and the rules stay. Chats are never recorded by the hook.
     """
     if not isinstance(on, bool):
         raise brain.BrainError("Informe se a memória fica ligada ou desligada.")
@@ -424,6 +426,7 @@ def reveal(folder):
 class KnowledgeLibrary:
     def __init__(self, policy_path=None):
         self.write_lock = threading.Lock()
+        self.map_lock, self.note_map = threading.Lock(), NoteMap()
         self.review_database = policy_path.parent / "second-brain-review.sqlite3" if policy_path else None
         self.memory_projects = policy_path.parent / "memory-projects.json" if policy_path else None
         self.workspace_database = policy_path.parent / "agent-workspace/workspace.sqlite3" if policy_path else None
@@ -494,6 +497,9 @@ class KnowledgeLibrary:
                     result = conversation_index(memory, group, query, page, provider, projects_only,
                                                 active_projects=self.active_projects())
             return {**result, "path": str(directory), "exists": exists, "enabled": enabled, "pageSize": PAGE_SIZE}
+        if kind == "notes" and action == "map":
+            with self.map_lock:
+                return self.note_map.build(root) if exists else {"notes": [], "links": [], "topics": [], "total": 0}
         if kind == "memory" and action == "switch":
             return memory_switch(memory, exists, request.get("enabled"))
         if action == "reveal":

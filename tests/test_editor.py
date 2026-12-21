@@ -1,4 +1,4 @@
-"""The local app: one self-contained page served on 127.0.0.1."""
+"""The local service of the Alvis app, on 127.0.0.1."""
 
 import json
 import os
@@ -18,21 +18,7 @@ os.environ.setdefault("CODING_OPUS_TERMINALS", "0")
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "skills" / "coding" / "scripts" / "editor_server.py"
-PAGE = ROOT / "skills" / "coding" / "assets" / "editor.html"
 BUNDLED = Path(os.environ["CODING_OPUS_BUNDLED_PLAYBOOKS"])
-
-
-class EditorPageTest(unittest.TestCase):
-    def test_page_is_one_file_without_external_resources(self):
-        page = PAGE.read_text(encoding="utf-8")
-        self.assertIn('<div id="root">', page)
-        self.assertNotRegex(page, r'<script[^>]+src=')
-        self.assertNotRegex(page, r'<link[^>]+href=(?!["\']data:)')
-        # The page talks only to the server that served it, through relative /api paths.
-        self.assertNotRegex(page, r'fetch\(\s*["\']https?://')
-        self.assertIn("/api/library", page)
-        self.assertNotIn("/api/playbooks", page)
-        self.assertNotIn("/api/remote", page)
 
 
 class EditorServerTest(unittest.TestCase):
@@ -81,11 +67,10 @@ class EditorServerTest(unittest.TestCase):
         except urllib.error.HTTPError as error:
             return error.code, error.read()
 
-    def test_serves_the_page_and_guards_the_api_with_token_and_host(self):
+    def test_guards_the_api_with_token_and_host_and_serves_no_page(self):
         base, token, _ = self.start()
-        status, page = self.request(base, "/")
-        self.assertEqual(status, 200)
-        self.assertEqual(page, PAGE.read_bytes())
+        self.assertEqual(self.request(base, "/")[0], 401)
+        self.assertEqual(self.request(base, "/", token=token)[0], 404)
         self.assertEqual(self.request(base, "/api/library")[0], 401)
         self.assertEqual(self.request(base, "/api/library", token="wrong")[0], 401)
         self.assertEqual(self.request(base, "/api/library", token=token, host="evil.example:80")[0], 403)
@@ -93,28 +78,13 @@ class EditorServerTest(unittest.TestCase):
         self.assertEqual(self.request(base, "/api/agent-usage")[0], 401)
         self.assertEqual(self.request(base, "/api/agent-usage", token=token, host="evil.example:80")[0], 403)
 
-    def test_app_preferences_are_authenticated_and_reject_invalid_updates(self):
-        self.env['LOCALAPPDATA'] = str(self.root / 'local-app-data')
-        self.env['XDG_CONFIG_HOME'] = str(self.root / 'config-home')
-        base, token, _ = self.start()
-        self.assertEqual(self.request(base, '/api/app-preferences')[0], 401)
-        status, _ = self.request(base, '/api/app-preferences', token=token,
-                                 body={'theme': 'dark', 'notifications': False})
-        self.assertEqual(status, 200)
-        status, data = self.request(base, '/api/app-preferences', token=token)
-        self.assertEqual(json.loads(data)['theme'], 'dark')
-        self.assertFalse(json.loads(data)['notifications'])
-        self.assertEqual(self.request(base, '/api/app-preferences', token=token,
-                                     body={'theme': 'light', 'notifications': 'invalid'})[0], 400)
-        self.assertEqual(json.loads(self.request(base, '/api/app-preferences', token=token)[1])['theme'], 'dark')
-
     def test_starts_when_the_token_begins_with_a_hyphen(self):
         # token_urlsafe starts with "-" about once in 64 launches; argparse must not read it as an option.
         sys.path.insert(0, str(SCRIPT.parent))
         import editor_server
         from unittest import mock
         with mock.patch("secrets.token_urlsafe", return_value="-" + "a" * 31):
-            payload = editor_server.launch(self.policy, open_browser=False)
+            payload = editor_server.launch(self.policy, open_app=False)
         self.pids.append(payload["pid"])
         self.assertIn("#token=-aaa", payload["url"])
         base = payload["url"].split("/#")[0]
@@ -193,19 +163,19 @@ class EditorServerTest(unittest.TestCase):
         self.assertTrue(body["ok"], body)
         codex = body["catalog"]["providers"]["codex"]
         self.assertEqual(codex[:2], [
-            {"id": "gpt-9-sol", "source": "cli", "description": "Latest workhorse.", "upgrade": None},
-            {"id": "gpt-8-sol", "source": "cli", "description": None, "upgrade": "gpt-9-sol"},
+            {"id": "gpt-9-sol", "source": "cli", "description": "Latest workhorse.", "upgrade": None, "fast": False},
+            {"id": "gpt-8-sol", "source": "cli", "description": None, "upgrade": "gpt-9-sol", "fast": False},
         ])
         self.assertNotIn("internal-review", [model["id"] for model in codex])
         self.assertIn("claude-opus-5-5", [model["id"] for model in body["catalog"]["providers"]["claude"]])
 
-    def test_lists_and_orders_accounts(self):
+    def test_lists_accounts(self):
         codex_home = self.root / "codex"
         codex_home.mkdir()
         managed = self.root / "managed" / "home"
         managed.mkdir(parents=True)
         self.env["CODEX_HOME"] = str(codex_home)
-        # An account added in Coding Opus (`account add`); Coding Agent accounts are no longer imported.
+        # An account added in Alvis (`account add`); Coding Agent accounts are no longer imported.
         (self.root / "coding-opus-accounts.json").write_text(json.dumps({
             "providers": {"codex": [{"name": "work", "home": str(managed)}], "claude": []}, "order": {},
         }), encoding="utf-8")
@@ -216,20 +186,10 @@ class EditorServerTest(unittest.TestCase):
         codex = body["accounts"]["providers"]["codex"]
         self.assertEqual([row["name"] for row in codex], ["default", "work"])
         self.assertEqual(codex[0]["from"], "cli")
-        status, raw = self.request(base, "/api/accounts/order", token=token,
-                                   body={"provider": "codex", "names": ["work", "default"]})
-        body = json.loads(raw)
-        self.assertEqual(status, 200)
-        self.assertEqual([row["name"] for row in body["accounts"]["providers"]["codex"]],
-                         ["work", "default"])
-        body = json.loads(self.request(base, "/api/accounts/order", token=token,
-                                       body={"provider": "codex", "names": ["ghost"]})[1])
-        self.assertFalse(body["ok"])
-        self.assertIn("unknown: ghost", body["error"])
 
     def test_legacy_playbook_and_workspace_mutations_are_retired(self):
         base, token, _ = self.start()
-        for path in ("/api/playbooks", "/api/playbooks/generate", "/api/workspace"):
+        for path in ("/api/playbooks", "/api/playbooks/generate", "/api/workspace", "/api/agent-device"):
             with self.subTest(path=path):
                 self.assertEqual(self.request(base, path, token=token, body={"action": "start"})[0], 404)
 
@@ -265,7 +225,7 @@ class SandboxBlockedTest(unittest.TestCase):
         with mock.patch("socket.socket.bind", side_effect=PermissionError(1, "Operation not permitted")), \
                 mock.patch.dict(os.environ, {"CODEX_SANDBOX": "seatbelt"}):
             with self.assertRaises(SystemExit) as raised:
-                self.server.launch(self.policy, open_browser=False)
+                self.server.launch(self.policy, open_app=False)
         self.assertIn("sandbox", str(raised.exception.code))
         self.assertIn("network_access", str(raised.exception.code))
 
@@ -275,16 +235,25 @@ class SandboxBlockedTest(unittest.TestCase):
         with self.child("PermissionError: [Errno 1] Operation not permitted", 1), \
                 mock.patch.dict(os.environ, {"CODEX_SANDBOX": "", "CODEX_SANDBOX_NETWORK_DISABLED": ""}):
             with self.assertRaises(SystemExit) as raised:
-                self.server.launch(self.policy, open_browser=False)
+                self.server.launch(self.policy, open_app=False)
         message = str(raised.exception.code)
-        self.assertIn("Abra o app Opus Agent", message)
+        self.assertIn("Abra o app Alvis", message)
         self.assertNotIn("network_access", message)
+
+    def test_the_app_is_not_offered_outside_windows(self):
+        from unittest import mock
+
+        with mock.patch("desktop_editor.supported", return_value=False), \
+                mock.patch("subprocess.Popen", side_effect=AssertionError("unexpected start")):
+            with self.assertRaises(SystemExit) as raised:
+                self.server.launch(self.policy, open_app=True)
+        self.assertIn("Windows", str(raised.exception.code))
 
     def test_other_failures_keep_their_own_error(self):
         # Only this launch's output counts: the old PermissionError in the log is ignored.
         with self.child("ValueError: playbooks unreadable", 1):
             with self.assertRaises(SystemExit) as raised:
-                self.server.launch(self.policy, open_browser=False)
+                self.server.launch(self.policy, open_app=False)
         message = str(raised.exception.code)
         self.assertIn("did not start", message)
         self.assertIn("playbooks unreadable", message)

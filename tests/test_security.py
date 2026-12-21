@@ -152,6 +152,25 @@ class SecurityTest(unittest.TestCase):
         ), self.assertRaisesRegex(r.PlanError, "Codex features list"):
             self.invocation(self.worker("codex"))
 
+    def test_hosted_claude_modes(self):
+        from agent_tools import AgentTools
+        path=self.root/"runtime.json"
+        help_text='--setting-sources --permission-prompts --mcp-config --strict-mcp-config --allowedTools --disallowedTools "manual" "auto" "bypassPermissions"'
+        for level,mode in (("ask","manual"),("auto","auto"),("full","bypassPermissions")):
+            path.write_text(json.dumps(dict(remote=True,hostedReview=level)),encoding="utf8")
+            with self.fake_cli(),mock.patch.object(r,"command_help",return_value=help_text),mock.patch.dict(os.environ,OPUS_AGENT_RUNTIME=str(path)):
+                args=self.invocation(self.worker(mode="write"))
+                self.assertEqual(args[args.index("--permission-mode")+1],mode)
+                self.assertEqual("--permission-prompt-tool" in args,level!="full")
+        path.write_text(json.dumps(dict(remote=True,hostedReview="ask")),encoding="utf8")
+        tools=AgentTools(path)
+        with mock.patch("agent_tools.ask",return_value={"cancelled":True}) as review:
+            data=dict(tool_name="Bash",input=dict(command="echo teste"))
+            self.assertEqual(tools.call("opus_approval",data)["behavior"],"deny")
+            review.return_value=dict(answers=dict(choice="Permitir uma vez"))
+            self.assertEqual(tools.call("opus_approval",data)["updatedInput"],data["input"])
+            self.assertEqual(review.call_args.kwargs["kind"],"approval")
+
     def test_claude_uses_user_settings_and_safety_flags(self):
         with self.fake_cli():
             args = self.invocation(self.worker(), cap=0.5)

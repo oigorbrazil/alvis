@@ -12,9 +12,10 @@ import tempfile
 
 REPOS = {
     "memory-opus": "https://github.com/oigorbrazil/memory-opus.git",
-    "orchestration-opus": "https://github.com/oigorbrazil/orchestration-opus.git",
 }
 MARKER = ".coding-opus-component.json"
+# The memory skill was renamed; copies installed under the old name keep working.
+MEMORY_NAMES = ("memory-opus", "alvis-memory")
 MEMORY_MODULES = ("brain", "chat_memory", "chat_memory_setup", "chat_memory_import", "chat_titles")
 
 
@@ -41,13 +42,15 @@ def valid_skill(root, name, required_modules=("brain",)):
     frontmatter = source.split("---", 2)
     if len(frontmatter) != 3 or frontmatter[0].strip() or f"name: {name}" not in frontmatter[1].splitlines():
         return False
-    return name != "memory-opus" or all((root / "scripts" / (part + ".py")).is_file() for part in required_modules)
+    return name not in MEMORY_NAMES or all((root / "scripts" / (part + ".py")).is_file() for part in required_modules)
 
 
 def memory_scripts(required_modules=MEMORY_MODULES):
-    for path in candidates("memory-opus").values():
-        if valid_skill(path, "memory-opus", required_modules):
-            return (path / "scripts").resolve()
+    for name in MEMORY_NAMES:
+        embedded = Path(__file__).resolve().parents[2] / name
+        for path in (embedded, *candidates(name).values()):
+            if valid_skill(path, name, required_modules):
+                return (path / "scripts").resolve()
     raise ComponentError("Instale a Memory Opus em Integrações para usar este recurso.")
 
 
@@ -77,7 +80,8 @@ def managed_commit(path, name):
     if not linked(path):
         try:
             marker = json.loads((path / MARKER).read_text(encoding="utf-8"))
-            if marker.get("repository") == REPOS[name] and re.fullmatch(r"[0-9a-f]{40}", marker["commit"]):
+            repository = marker.get("repository")
+            if repository == REPOS.get(name) and re.fullmatch(r"[0-9a-f]{40}", marker["commit"]):
                 return marker["commit"]
         except (OSError, ValueError, TypeError, AttributeError, KeyError):
             pass
@@ -92,12 +96,20 @@ def installation(path, name):
     return "managed" if managed_commit(path, name) else "local"
 
 
+def installed_paths(name):
+    # Never replace a local checkout.
+    targets = skill_locations(name)
+    locations = candidates(name)
+    for client in targets:
+        if client == "codex" and installation(targets[client], name) == "missing" \
+                and installation(locations["codex-legacy"], name) != "missing":
+            targets[client] = locations["codex-legacy"]
+    return targets
+
+
 def component_status(name):
-    targets = candidates(name)
-    states = {client: installation(path, name) for client, path in targets.items()}
-    if states["codex"] == "missing" and states["codex-legacy"] in ("local", "managed"):
-        states["codex"] = states["codex-legacy"]
-    return {"name": name, "codex": states["codex"], "claude": states["claude"]}
+    states = {client: installation(path, path.name) for client, path in installed_paths(name).items()}
+    return {"name": name, **states}
 
 
 def status():
@@ -107,7 +119,7 @@ def status():
 def git(*args):
     executable = shutil.which("git")
     if not executable:
-        raise ComponentError("Instale o Git para gerenciar skills no Coding Opus.")
+        raise ComponentError("Instale o Git para gerenciar skills no Alvis.")
     try:
         return subprocess.run(
             [executable, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -150,33 +162,25 @@ def deploy(source, target, name, commit, update):
 def manage(name, action):
     if not isinstance(name, str) or name not in REPOS or action not in ("install", "update"):
         raise ComponentError("Skill ou ação desconhecida.")
-    targets = skill_locations(name)
-    state = component_status(name)
-    expected = "missing" if action == "install" else "managed"
     upgrade = action == "update"
-    paths = set()
-    for client, target in targets.items():
-        if state[client] != expected:
-            continue
-        if client == "codex" and installation(target, name) != expected:
-            target = candidates(name)["codex-legacy"]
-        if installation(target, name) == expected:
-            paths.add(target)
+    expected = "managed" if upgrade else "missing"
+    paths = [path for path in installed_paths(name).values() if installation(path, path.name) == expected]
+    if not paths:
+        return status()
     bundled = Path(__file__).resolve().parents[2] / "components" / name
     bundled_revision = managed_commit(bundled, name) if action == "install" else None
-    if bundled_revision and valid_skill(bundled, name):
+    if bundled_revision and valid_skill(bundled, bundled.name):
         for target in sorted(paths):
             deploy(bundled, target, name, bundled_revision, update=False)
         return status()
-    if paths:
-        with tempfile.TemporaryDirectory(prefix="opus-component-") as directory:
-            checkout = Path(directory) / "checkout"
-            git("clone", "--depth=1", "--single-branch", "--branch", "main", REPOS[name], str(checkout))
-            commit = git("-C", str(checkout), "rev-parse", "HEAD")
-            source = checkout / "skills" / name
-            if not re.fullmatch(r"[0-9a-f]{40}", commit) or not valid_skill(source, name):
-                raise ComponentError("O repositório não contém uma versão compatível da skill.")
-            for target in sorted(paths):
-                if not upgrade or managed_commit(target, name) != commit:
-                    deploy(source, target, name, commit, upgrade)
+    with tempfile.TemporaryDirectory(prefix="opus-component-") as directory:
+        checkout = Path(directory) / "checkout"
+        git("clone", "--depth=1", "--single-branch", "--branch", "main", REPOS[name], str(checkout))
+        commit = git("-C", str(checkout), "rev-parse", "HEAD")
+        source = checkout / "skills" / name
+        if not re.fullmatch(r"[0-9a-f]{40}", commit) or not valid_skill(source, source.name):
+            raise ComponentError("O repositório não contém uma versão compatível da skill.")
+        for target in sorted(paths):
+            if not upgrade or managed_commit(target, name) != commit:
+                deploy(source, target, name, commit, upgrade)
     return status()

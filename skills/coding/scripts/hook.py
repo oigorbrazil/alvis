@@ -17,19 +17,22 @@ def orchestrations_home() -> str:
         return os.path.join(os.path.dirname(os.path.expanduser(policy)), "orchestrations")
     if os.name == "nt":
         # orchestrate.py moved the state out of %APPDATA% (see windows_state_dir) and migrates it on first use.
-        base = os.path.join(os.environ.get("USERPROFILE") or os.path.expanduser("~"), ".coding-opus")
+        home = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+        base = os.path.join(home, ".alvis")
+        if not os.path.exists(base) and os.path.isdir(os.path.join(home, ".coding-opus")):
+            base = os.path.join(home, ".coding-opus")  # the former name, until the installer brings the new one
     else:
         base = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "coding-opus")
     return os.path.join(base, "orchestrations")
 
 
 def setup_marker_path() -> str:
-    """Written once Coding Opus is set up (second brain and global rules), so later prompts skip the check."""
+    """Written once Alvis is set up (second brain and global rules), so later prompts skip the check."""
     return os.path.join(os.path.dirname(orchestrations_home()), "setup.json")
 
 
 def first_run_setup(event: dict) -> str:
-    """Set Coding Opus up on the first prompt after the plugin is installed: no /coding install needed.
+    """Set Alvis up on the first prompt after the plugin is installed: no /coding install needed.
 
     Creates or reuses the second brain and writes the coding-opus block of the global rules, like
     `brain.py install --no-desktop` (the app installs itself the first time the editor opens).
@@ -53,7 +56,7 @@ def first_run_setup(event: dict) -> str:
     state = "criado" if report.get("created") else "reaproveitado"
     rules = ", ".join(report.get("globalRules") or {}) or "nenhum"
     return (
-        "Coding Opus acabou de se configurar sozinho, no primeiro uso. "
+        "Alvis acabou de se configurar sozinho, no primeiro uso. "
         f"Second brain {state} em {report['secondBrain']}. Regras globais gravadas em: {rules}. "
         "Conte isso ao usuário em uma linha antes de responder, e siga com o pedido dele.\n"
     )

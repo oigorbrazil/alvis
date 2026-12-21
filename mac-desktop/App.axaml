@@ -1,0 +1,39 @@
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Alvis.Mac.App" Name="Alvis">
+  <Application.Resources>
+    <FontFamily x:Key="Inter">avares://Alvis/Assets/Fonts#Inter</FontFamily>
+    <!-- One button for the whole app. The look comes from the class: nothing, "soft", "line" or "solid". -->
+    <ControlTheme x:Key="{x:Type Button}" TargetType="Button">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="CornerRadius" Value="9"/>
+      <Setter Property="Padding" Value="10,6"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Panel>
+            <Border Name="Back" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"/>
+            <Border Name="Near" Background="{DynamicResource Ink}" Opacity="0" CornerRadius="{TemplateBinding CornerRadius}"/>
+            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Padding="{TemplateBinding Padding}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
+          </Panel>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover /template/ Border#Near"><Setter Property="Opacity" Value="0.06"/></Style>
+      <Style Selector="^:pressed /template/ Border#Near"><Setter Property="Opacity" Value="0.11"/></Style>
+      <Style Selector="^:focus-visible /template/ Border#Back"><Setter Property="BorderBrush" Value="{DynamicResource Ink}"/></Style>
+      <Style Selector="^:disabled"><Setter Property="Opacity" Value="0.45"/></Style>
+      <Style Selector="^.soft"><Setter Property="Background" Value="{DynamicResource ButtonSurface}"/></Style>
+      <Style Selector="^.line"><Setter Property="BorderBrush" Value="{DynamicResource Edge}"/></Style>
+      <Style Selector="^.solid">
+        <Setter Property="Background" Value="{DynamicResource Ink}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Surface}"/>
+      </Style>
+    </ControlTheme>
+  </Application.Resources>
+</Application>

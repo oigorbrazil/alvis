@@ -4,68 +4,49 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 
-namespace OpusAgent.Native;
+namespace Alvis.Native;
 public partial class MainWindow
 {
- TextBlock? chatAgentTitle;
  bool agentRosterOpen;
  Button? rosterBackButton;
  string agentChatQuery="";
  ContextMenu AgentMenu(JsonNode bot)
  {
-  var menu=new ContextMenu();
-  void Add(string title,Func<Task> action){var item=new MenuItem{Header=title};System.Windows.Automation.AutomationProperties.SetName(item,title);item.Click+=async(_,_)=>await Run(action);menu.Items.Add(item);}
-  async Task Select(){if(S(bot,"id")!=agent||messages is null)await OpenAgent(bot);}
-  async Task Settings(string section){await Select();if(S(bot,"id")==agent&&messages is not null)await OpenAgentSettings(section);}
-  Add("Nova conversa",async()=>{await Select();if(S(bot,"id")==agent)await NewAgentChat();});
-  menu.Items.Add(new Separator());
-  Add("Configurações do agente",()=>Settings("agent"));
-  Add("Conhecimento e histórico",()=>Settings("knowledge"));
-  Add("Contexto .md",()=>Settings("context"));
-  Add("Pastas e permissões",()=>Settings("access"));
-  Add("Uso restante",()=>Settings("usage"));
-  if(S(bot,"id")==agent&&chat!=""){
-   menu.Items.Add(new Separator());Add("Checkpoint da conversa",Checkpoint);
-   Add("Arquivos alterados e diff",async()=>{var review=await Workspace("review",new{folder=(folderPicker?.SelectedItem as ComboBoxItem)?.Tag?.ToString()??""});ReadDocument("Revisão do projeto",S(review,"status")+"\n"+S(review,"diff"));});
-   Add(completed?"Reabrir tarefa":"Concluir tarefa",async()=>{await Workspace("task-status",new{chat,closed=!completed});await RefreshChat();});
+  var menu=new ContextMenu{MinWidth=210};string id=S(bot,"id");
+  MenuItem Add(ItemsControl into,string icon,string title,Func<Task> action){var item=Choice(title,icon,action,Run);into.Items.Add(item);return item;}
+  async Task<bool> Select(){if(id!=agent||messages is null)await OpenAgent(bot);return id==agent&&messages is not null;}
+  if(RosterNews(id)>0){Add(menu,"check","Marcar como lida",()=>{ReadNotices(n=>S(n.To,"type")=="chat"&&S(n.To,"agent")==id);return Task.CompletedTask;});menu.Items.Add(new Separator());}
+  Add(menu,"split-chat","Repartir chat",async()=>{if(await Select()){agentRosterOpen=false;AddSplit();}});
+  Add(menu,"plus","Nova conversa",async()=>{if(await Select())await NewAgentChat();});
+  Add(menu,"clock","Histórico anterior",async()=>{await Select();showPrevious=!showPrevious;agentRosterOpen=true;updateRoster?.Invoke();ArrangeChat();});
+  if(id==agent&&chat!=""){
+   var talk=new MenuItem{Header="Esta conversa",Icon=Symbol("chat",15)};System.Windows.Automation.AutomationProperties.SetName(talk,"Esta conversa");menu.Items.Add(talk);
+   Add(talk,"check",completed?"Reabrir tarefa":"Concluir tarefa",async()=>{await Workspace("task-status",new{chat,closed=!completed});await RefreshChat();});
+   Add(talk,"file","Arquivos alterados",()=>ReviewChanges());Add(talk,"pin","Checkpoint",Checkpoint);
   }
+  menu.Items.Add(new Separator());
+  Add(menu,"sparkles","Evoluir",async()=>{if(await Select())await OpenGrowth();});
+  menu.Items.Add(new Separator());
+  Add(menu,"settings","Configurações do agente",async()=>{if(await Select())await OpenAgentSettings();});
+  Add(menu,"pencil","Renomear agente",()=>RenameRosterItem(bot,false));
+  Add(menu,"copy","Duplicar agente",()=>DuplicateAgent(bot));AddPlacement(menu,id);
+  menu.Items.Add(MachineDestinations("Transferir para outra máquina",pc=>TransferHosted(bot,pc)));
+  if(True(bot,"transferred"))Add(menu,"clock","Conversas transferidas",async()=>{var data=await Workspace("machine-export",new{project=S(bot,"project_id"),agent=id,historyOnly=true});ReadDocument("Conversas transferidas",S(data,"history"));});
+  menu.Items.Add(new Separator());var gone=Add(menu,"trash","Excluir agente",()=>DeleteAgent(bot));gone.Icon=Symbol("trash",15,Tone("Danger"));gone.Foreground=Tone("Danger");
   return menu;
  }
- async Task NewAgentChat(){if(!LeaveAgentSettings())return;RememberComposer();agentRosterOpen=false;chat="";newChatRequest=Guid.NewGuid().ToString();activeRequest="";await ChatScreen();}
+ async Task ReviewChanges(string path="")
+ {
+  var review=await Workspace("review",new{folder=(folderPicker?.SelectedItem as ComboBoxItem)?.Tag?.ToString()??"",path});
+  if(path=="")ReadDocument("Revisão do projeto",S(review,"status")+"\n"+S(review,"diff"));else ReadDocument("Revisão de "+path.Split('/')[^1],S(review,"diff"),path);
+ }
+ bool showPrevious;
  async Task SelectAgentChat(string identity){if(!LeaveAgentSettings())return;RememberComposer();agentRosterOpen=false;chat=identity;await ChatScreen();}
  UIElement ThreadList()
  {
   var panel=new StackPanel{Margin=new Thickness(26,2,0,12)};
-  var create=IconButton("plus","Novo chat",NewAgentChat,26);var heading=new DockPanel{Margin=new Thickness(10,0,4,2)};DockPanel.SetDock(create,Dock.Right);heading.Children.Add(create);heading.Children.Add(Muted("Conversas",12));panel.Children.Add(heading);
-  if(agentChatQuery!=""||Rows(projectData,"chats").Count(x=>S(x,"agent_id")==agent)>8){var (search,input)=SearchBox("Buscar conversas...");search.Margin=new Thickness(0,2,0,6);input.Text=agentChatQuery;input.TextChanged+=(_,_)=>{agentChatQuery=input.Text;UpdateChatTabs();};panel.Children.Add(search);}
+  panel.Children.Add(Muted("Histórico anterior",12));
+  if(agentChatQuery!=""||Rows(projectData,"chats").Count(x=>S(x,"agent_id")==agent)>8){var (search,input)=SearchBox("Buscar no histórico...");search.Margin=new Thickness(0,2,0,6);input.Text=agentChatQuery;input.TextChanged+=(_,_)=>{agentChatQuery=input.Text;UpdateChatTabs();};panel.Children.Add(search);}
   if(chatRail!.Parent is Panel parent)parent.Children.Remove(chatRail);panel.Children.Add(chatRail);return panel;
- }
- Button ProfilePicker()
- {
-  var current=Rows(catalog,"workspaces").FirstOrDefault(w=>S(w,"id")==workspace);
-  var line=new StackPanel{Orientation=Orientation.Horizontal};var name=OneLine(Label(S(current,"name"),15,true));name.MaxWidth=190;line.Children.Add(name);var arrow=Symbol("chevron-down",13);arrow.Margin=new Thickness(6,1,0,0);line.Children.Add(arrow);
-  var button=Plain(line,"Perfil · "+S(current,"name"),()=>Task.CompletedTask);button.Padding=new Thickness(9,6,9,6);button.HorizontalAlignment=HorizontalAlignment.Left;button.ToolTip="Trocar de perfil";
-  button.Click+=(_,_)=>{
-   var menu=new ContextMenu();
-   void Add(string title,Func<Task> action){var item=new MenuItem{Header=title};item.Click+=async(_,_)=>await Run(action);menu.Items.Add(item);}
-   foreach(var item in Rows(catalog,"workspaces")){var entry=new MenuItem{Header=S(item,"name"),IsChecked=S(item,"id")==workspace};entry.Click+=async(_,_)=>await Run(()=>SelectProfile(S(item,"id")));menu.Items.Add(entry);}
-   menu.Items.Add(new Separator());
-   Add("Novo perfil",()=>Form("Novo perfil",[new("name","Nome")],async v=>{var result=await Workspace("add-workspace",v);await SelectProfile(S(result,"id"));}));
-   Add("Renomear perfil",()=>Form("Renomear perfil",[new("name","Nome",S(current,"name"))],async v=>{await Workspace("rename-workspace",v);if(LeaveAgentSettings()){RememberComposer();await Agents();}}));
-   menu.PlacementTarget=button;menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;menu.IsOpen=true;
-  };return button;
- }
- async Task SelectProfile(string identity)
- {
-  if(!LeaveAgentSettings())return;RememberComposer();workspace=identity;
-  Directory.CreateDirectory(Path.GetDirectoryName(preferences)!);await File.WriteAllTextAsync(preferences,new JsonObject{["workspace"]=workspace}.ToJsonString());
-  await Agents();
- }
- void BuildAgentSettingsPane()
- {
-  var panel=new DockPanel();var heading=new DockPanel();var close=IconButton("close","Fechar configurações do agente",CloseAgentSettings,30);DockPanel.SetDock(close,Dock.Right);heading.Children.Add(close);heading.Children.Add(Label("Configurações do agente",15,true));heading.Margin=new Thickness(0,0,0,14);DockPanel.SetDock(heading,Dock.Top);panel.Children.Add(heading);
-  var sections=new WrapPanel{Margin=new Thickness(0,0,0,14)};foreach(var entry in agentSettingsSections){var tab=Button(entry.Name,()=>OpenAgentSettings(entry.Id));tab.FontSize=12;tab.Padding=new Thickness(9,5,9,5);tab.Margin=new Thickness(0,0,2,4);tab.BorderThickness=new Thickness(0);tab.Background=entry.Id==settingsSection?Tone("Selection"):Brushes.Transparent;tab.Foreground=entry.Id==settingsSection?Tone("Ink"):Tone("Muted");sections.Children.Add(tab);}DockPanel.SetDock(sections,Dock.Top);panel.Children.Add(sections);
-  settingsDetail=new ContentControl();panel.Children.Add(settingsDetail);
-  contextPane!.Content=new Border{Child=panel,Background=Tone("Pane"),BorderBrush=Tone("Edge"),BorderThickness=new Thickness(1,0,0,0),Padding=new Thickness(20,12,16,0)};contextOpen=true;ArrangeChat();
  }
 }

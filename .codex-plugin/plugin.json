@@ -1,19 +1,19 @@
 {
   "name": "coding",
-  "version": "62.0.0",
-  "description": "Opus Agent: shared chat memory, a global second brain, and economical single-agent work with on-demand native review.",
+  "version": "63.0.0",
+  "description": "Alvis: shared chat memory, a global second brain, and economical single-agent work with on-demand native review.",
   "author": {
     "name": "oigorbrazil",
     "url": "https://github.com/oigorbrazil"
   },
-  "homepage": "https://github.com/oigorbrazil/coding-opus",
-  "repository": "https://github.com/oigorbrazil/coding-opus",
+  "homepage": "https://github.com/oigorbrazil/alvis",
+  "repository": "https://github.com/oigorbrazil/alvis",
   "license": "MIT",
   "skills": "./skills/",
   "interface": {
-    "displayName": "Opus Agent",
+    "displayName": "Alvis",
     "shortDescription": "Shared memory and economical coding.",
-    "longDescription": "Opus Agent: shared chat memory, a global second brain, and economical single-agent work with on-demand native review.",
+    "longDescription": "Alvis: shared chat memory, a global second brain, and economical single-agent work with on-demand native review.",
     "developerName": "oigorbrazil",
     "category": "Productivity",
     "capabilities": [

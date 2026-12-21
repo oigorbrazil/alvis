@@ -1,11 +1,4 @@
-"""Install and open the optional Opus Agent application.
-
-Windows prefers the self-contained WPF app (assets/native-editor.zip), with the legacy
-WebView2 package retained as a fallback. macOS and Linux get a launcher, a
-`Opus Agent.app` in ~/Applications or a `coding-opus.desktop` entry, that starts the editor server
-and shows the page as an app window of Chrome, Edge, Chromium or Brave (`--app`); without one of
-those browsers the page opens in the default browser.
-"""
+"""Install and open the Alvis application for Windows (assets/native-editor.zip)."""
 
 import argparse
 from contextlib import contextmanager
@@ -14,9 +7,6 @@ import io
 import json
 import os
 from pathlib import Path
-import plistlib
-import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,26 +14,10 @@ import zipfile
 
 
 SCRIPT = Path(__file__).resolve()
-NATIVE_ASSET = SCRIPT.parent.parent / "assets" / "native-editor.zip"
-ASSET = NATIVE_ASSET if NATIVE_ASSET.is_file() else SCRIPT.parent.parent / "assets" / "windows-editor.zip"
-ICON = SCRIPT.parent.parent / "assets" / "coding-opus-app.png"
-NAME = "Opus Agent.exe"
+ASSET = SCRIPT.parent.parent / "assets" / "native-editor.zip"
+NAME = "Alvis.exe"
 LEGACY_EXE = "Coding Opus.exe"
-APP_NAME = "Opus Agent"
-MAC_BROWSERS = (
-    "Google Chrome.app/Contents/MacOS/Google Chrome",
-    "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-    "Chromium.app/Contents/MacOS/Chromium",
-    "Brave Browser.app/Contents/MacOS/Brave Browser",
-)
-LINUX_BROWSERS = (
-    "google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge",
-    "microsoft-edge-stable", "brave-browser",
-)
-FILES = {
-    NAME, "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll",
-    "LICENSE.txt", *(f"runtimes/win-{arch}/native/WebView2Loader.dll" for arch in ("x86", "x64", "arm64")),
-}
+FILES = {NAME, "LICENSE.txt"}
 
 
 class DesktopError(Exception):
@@ -58,125 +32,13 @@ def supported():
     return os.name == "nt" and bool(os.environ.get("LOCALAPPDATA"))
 
 
-def unix_desktop():
-    """macOS or Linux with a local desktop session (not over SSH)."""
-    if any(os.environ.get(key) for key in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY")):
-        return None
-    if sys.platform == "darwin":
-        return "mac"
-    if sys.platform.startswith("linux") and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
-        return "linux"
-    return None
-
-
 def interactive():
-    return (supported() or bool(unix_desktop())) and os.environ.get("ORCA_BACKGROUND_LAUNCH") != "1"
-
-
-def app_browser(kind=None):
-    """A Chromium-based browser that can open a page as an app window, or None."""
-    kind = kind or unix_desktop()
-    if kind == "mac":
-        for root in (Path("/Applications"), Path.home() / "Applications"):
-            for relative in MAC_BROWSERS:
-                if (root / relative).is_file():
-                    return str(root / relative)
-        return None
-    if kind == "linux":
-        for name in LINUX_BROWSERS:
-            found = shutil.which(name)
-            if found:
-                return found
-    return None
-
-
-def launcher_command(policy):
-    return [sys.executable, str(SCRIPT.with_name("editor_server.py")), "--policy", str(policy), "--launch"]
-
-
-def desktop_exec(argv):
-    """Quote an argv for a .desktop Exec key (freedesktop rules: double quotes, escape \\ \" ` $)."""
-    def quote(arg):
-        arg = arg.replace("%", "%%")  # a lone % starts a field code such as %f
-        if arg and not any(char in arg for char in ' \t\n"\'\\><~|&;$*?#()`'):
-            return arg
-        escaped = "".join("\\" + char if char in '"`$\\' else char for char in arg)
-        return f'"{escaped}"'
-    return " ".join(quote(arg) for arg in argv)
-
-
-def unix_launcher_files(kind, policy):
-    """The files that make up the launcher, as {path: (bytes, mode)}."""
-    command = launcher_command(policy)
-    if kind == "mac":
-        app = Path.home() / "Applications" / f"{APP_NAME}.app" / "Contents"
-        script = "#!/bin/sh\n# Starts the Coding Opus editor; rewritten by desktop_editor.py.\nexec " + \
-            " ".join(shlex.quote(arg) for arg in command) + "\n"
-        info = {
-            "CFBundleName": APP_NAME, "CFBundleDisplayName": APP_NAME, "CFBundleIdentifier": "com.codingopus.editor",
-            "CFBundleExecutable": "coding-opus", "CFBundleIconFile": "AppIcon", "CFBundlePackageType": "APPL",
-            "CFBundleShortVersionString": "1.0", "LSUIElement": True,
-        }
-        return {
-            app / "Info.plist": (plistlib.dumps(info), 0o644),
-            app / "MacOS" / "coding-opus": (script.encode("utf-8"), 0o755),
-        }
-    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
-    icon = data / "icons" / "hicolor" / "128x128" / "apps" / "coding-opus.png"
-    entry = "\n".join([
-        "[Desktop Entry]", "Type=Application", f"Name={APP_NAME}",
-        "Comment=Opus Agent projects, conversations and automations", f"Exec={desktop_exec(command)}",
-        f"Icon={icon}", "Terminal=false", "Categories=Development;", "",
-    ])
-    files = {data / "applications" / "coding-opus.desktop": (entry.encode("utf-8"), 0o644)}
-    if ICON.is_file():
-        files[icon] = (ICON.read_bytes(), 0o644)
-    return files
-
-
-def unix_launcher_path(kind):
-    if kind == "mac":
-        return Path.home() / "Applications" / f"{APP_NAME}.app"
-    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
-    return data / "applications" / "coding-opus.desktop"
-
-
-def install_unix_launcher(kind, policy):
-    """Write the launcher, rewriting only files whose content changed. Returns its path."""
-    changed = False
-    for path, (content, mode) in unix_launcher_files(kind, policy).items():
-        try:
-            current = path.read_bytes()
-        except OSError:
-            current = None
-        if current != content:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write(path, content)
-            changed = True
-        os.chmod(path, mode)
-    if kind == "mac" and changed and ICON.is_file():
-        resources = unix_launcher_path(kind) / "Contents" / "Resources"
-        resources.mkdir(parents=True, exist_ok=True)
-        try:
-            # sips ships with macOS and turns the PNG into the bundle icon.
-            subprocess.run(["sips", "-s", "format", "icns", str(ICON), "--out", str(resources / "AppIcon.icns")],
-                           capture_output=True, timeout=30)
-        except (OSError, subprocess.SubprocessError):
-            pass
-    if kind == "linux" and changed and shutil.which("update-desktop-database"):
-        try:
-            subprocess.run(["update-desktop-database", str(unix_launcher_path(kind).parent)],
-                           capture_output=True, timeout=30)
-        except (OSError, subprocess.SubprocessError):
-            pass
-    return unix_launcher_path(kind)
+    return supported() and os.environ.get("ORCA_BACKGROUND_LAUNCH") != "1"
 
 
 def installed():
     if not supported():
-        kind = unix_desktop()
-        path = unix_launcher_path(kind) if kind else None
-        return path if path and path.exists() else None
+        return None
     try:
         release = (releases() / "active").read_text(encoding="ascii").strip()
         if len(release) != 24 or not all(letter in "0123456789abcdef" for letter in release):
@@ -189,14 +51,36 @@ def installed():
     return None
 
 
+def setup_app():
+    """The Alvis that its own installer put on this PC. It is the one that receives the updates."""
+    if not supported():
+        return None
+    for folder in ("Alvis", "Coding Opus"):
+        binary = Path(os.environ["LOCALAPPDATA"]) / "Programs" / folder / "editor" / NAME
+        if binary.is_file() and binary.with_name("launcher.json").is_file():
+            return binary
+    return None
+
+
+def open_setup_app(policy):
+    """Open the installed Alvis with its own service, or bring its window to the front."""
+    binary = setup_app() if interactive() else None
+    if not binary:
+        return False
+    try:
+        if not same_path(json.loads(binary.with_name("launcher.json").read_text(encoding="utf-8"))["policy"], policy):
+            return False
+        detach([binary])
+        return True
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def detach(args):
-    if os.name != "nt":
-        return subprocess.Popen([str(arg) for arg in args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, start_new_session=True)
     return subprocess.Popen(
         [str(arg) for arg in args],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW,
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW,
     )
 
 
@@ -213,8 +97,8 @@ def atomic_write(path, content):
 def unpack(package, target):
     with zipfile.ZipFile(io.BytesIO(package)) as archive:
         contents = set(archive.namelist())
-        if contents not in (FILES, {NAME, "LICENSE.txt"}) or len(archive.namelist()) != len(contents):
-            raise DesktopError("O pacote do editor do Windows está incompleto.")
+        if contents != FILES or len(archive.namelist()) != len(contents):
+            raise DesktopError("O pacote do aplicativo está incompleto.")
         for file in contents:
             path = target / file
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -256,7 +140,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
 $desktop = $env:CODING_OPUS_DESKTOP
 if (-not $desktop) { $desktop = [Environment]::GetFolderPath('Desktop') }
-foreach ($name in 'Opus Agent.lnk', 'Coding Opus.lnk') {
+foreach ($name in 'Alvis.lnk', 'Opus Agent.lnk', 'Coding Opus.lnk') {
     $path = Join-Path $desktop $name
     if (Test-Path -LiteralPath $path) {
         $path + "`t" + (New-Object -ComObject WScript.Shell).CreateShortcut($path).TargetPath
@@ -292,7 +176,7 @@ def same_path(first, second):
 
 def refresh_shortcut(link, target, binary, root):
     target_path = Path(target)
-    if not target or target_path.name.lower() not in (NAME.lower(), LEGACY_EXE.lower()) or not same_path(target_path.parent.parent, root):
+    if not target or target_path.name.lower() not in (NAME.lower(), "opus agent.exe", LEGACY_EXE.lower()) or not same_path(target_path.parent.parent, root):
         return "foreign"
     if same_path(target_path, binary):
         return "current"
@@ -304,7 +188,7 @@ def refresh_shortcut(link, target, binary, root):
 
 
 def refresh_desktop_shortcut(binary, root, desktop=None):
-    """Point an existing desktop "Opus Agent" or "Coding Opus" (the former name) shortcut at the new
+    """Point an existing desktop "Alvis" or "Coding Opus" (the former name) shortcut at the new
     release, like the Start menu one.
 
     The installer never creates a desktop shortcut. One the user made for an earlier release would
@@ -353,17 +237,8 @@ def install(policy, *, open_on_first_install=False):
 
 def ensure_installed(policy=None, *, open_on_first_install=False):
     if not supported():
-        kind = unix_desktop()
-        if not kind:
-            return None
-        if policy is None:
-            from orchestrate import default_policy_path
-            policy = default_policy_path().expanduser().resolve()
-        try:
-            return install_unix_launcher(kind, policy)
-        except OSError as error:
-            raise DesktopError(str(error)) from error
-    binary = installed()
+        return None
+    binary = setup_app() or installed()
     if binary:
         return binary
     try:
@@ -382,23 +257,9 @@ def ensure_installed(policy=None, *, open_on_first_install=False):
 
 
 def open_editor(url, policy):
-    """Install the app if needed, then start it for the current editor server."""
+    """Install the app if needed, then start it for the current local service."""
     if not interactive():
         return False
-    kind = unix_desktop() if not supported() else None
-    if kind:
-        try:
-            ensure_installed(policy)
-        except DesktopError:
-            pass
-        browser = app_browser(kind)
-        if not browser:
-            return False
-        try:
-            detach([browser, f"--app={url}", "--new-window"])
-            return True
-        except OSError:
-            return False
     try:
         binary = ensure_installed(policy)
         if binary:
@@ -415,19 +276,7 @@ def main():
     parser.add_argument("--policy", type=Path)
     args = parser.parse_args()
     if not supported():
-        kind = unix_desktop()
-        if not kind or args.action == "smoke":
-            print(json.dumps({"available": bool(kind), "installed": bool(installed())}))
-            return 0
-        path = installed()
-        if args.action == "status":
-            print(json.dumps({"available": True, "installed": bool(path), "app": str(path) if path else None,
-                              "browser": app_browser(kind)}))
-            return 0
-        from orchestrate import default_policy_path
-        policy = (args.policy or default_policy_path()).expanduser().resolve()
-        path = install_unix_launcher(kind, policy)
-        print(json.dumps({"installed": True, "app": str(path), "browser": app_browser(kind)}))
+        print(json.dumps({"available": False, "installed": False}))
         return 0
     binary = installed()
     if args.action == "status":
@@ -443,7 +292,7 @@ def main():
     policy = (args.policy or default_policy_path()).expanduser().resolve()
     with registration() as locked:
         if not locked:
-            raise DesktopError("Já existe uma instalação da Opus em andamento.")
+            raise DesktopError("Já existe uma instalação da Alvis em andamento.")
         binary = install(policy, open_on_first_install=True)
     print(json.dumps({"installed": True, "app": str(binary)}))
     return 0

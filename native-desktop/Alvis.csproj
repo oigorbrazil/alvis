@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Alvis</AssemblyName>
+    <RootNamespace>Alvis.Native</RootNamespace>
+    <ApplicationIcon>Alvis.ico</ApplicationIcon>
+    <Version>63.0.0</Version>
+    <Product>Alvis</Product>
+    <Description>Alvis — interface nativa Windows</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../pc-share/target/release/alvis-share.exe" LogicalName="Alvis.Share.exe" />
+    <Resource Include="Pet/*.png"/>
+    <Resource Include="../mobile/android/res/drawable/alvis.png" Link="Alvis.png"/>
+  </ItemGroup>
+  <Target Name="BuildPcShare" BeforeTargets="PrepareForBuild">
+    <Exec WorkingDirectory="../pc-share" Command="cargo build --release --locked --target-dir target" />
+  </Target>
+  <ItemGroup><EmbeddedResource Include="ConnectorIcons/*.png;ConnectorIcons/*.jpg" LogicalName="ConnectorIcons.%(Filename)"/><Resource Include="Fonts/*.ttf"/><Resource Include="Fonts/Inter-OFL.txt"/></ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50"/>
+    <PackageReference Include="System.Speech" Version="11.0.1"/>
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1"/>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0"/>
+    <PackageReference Include="Whisper.net" Version="1.9.1"/>
+    <PackageReference Include="Whisper.net.Runtime.Vulkan" Version="1.9.1"/>
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1"/>
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../mobile/pc_relay.py" LogicalName="Mobile.pc_relay.py" />
+    <EmbeddedResource Include="../mobile/phone_service.py;../mobile/bridge.py;../mobile/project_tools.py;../mobile/internet.py" LogicalName="Mobile.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup><Using Remove="System.Windows.Forms"/><Using Remove="System.Drawing"/></ItemGroup>
+  <!-- The app is built for 64-bit Windows only: the speech libraries of other processors stay out. -->
+  <Target Name="OnlyThisProcessor" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <OtherProcessor Include="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Contains('win-arm64')) Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Contains('win-x86'))"/>
+      <!-- Only for programs written in C++. -->
+      <OtherProcessor Include="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Extension)' == '.lib'"/>
+      <ResolvedFileToPublish Remove="@(OtherProcessor)"/>
+    </ItemGroup>
+  </Target>
+</Project>

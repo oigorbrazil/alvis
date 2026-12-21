@@ -23,7 +23,7 @@ find out; skip answers already given or saved in the policy, playbooks or prices
    the command you checked. Never guess flags or credentials. A custom adapter cannot enforce
    read-only work, so it only takes writing phases; see [providers.md](providers.md).
 5. Run `usage`: Claude readings come from worker `rate_limit_event` events and Codex readings from
-   its session files, without Coding Opus. Antigravity and Kimi still need Coding Opus or the user; ask for
+   its session files, without Alvis. Antigravity and Kimi still need Alvis or the user; ask for
    other providers' usage and plan end dates only when quota rules need them. Disclose stale data.
 6. Ask once per provider: "Is <provider> billed by subscription or API?" After approval, save the
    answer as `billing: {<provider>: "subscription" | "api"}` in `coding-opus-prices.json` next to the

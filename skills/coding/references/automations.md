@@ -1,14 +1,37 @@
-# Automações do Opus Agent
+# Automações do Alvis
 
 Na aba **Automações**, escolha um pedido, agente (Codex ou Claude), uma ou mais
 pastas e um horário. **Ligar agendador** inicia o serviço local em segundo plano.
-Ele continua rodando após fechar o editor. Ligue-o novamente depois de reiniciar
-o computador. O serviço usa as pastas autorizadas na própria automação.
+Ele continua rodando após fechar o aplicativo. Depois de reiniciar o computador,
+ligue-o novamente ou use **Configurações → Funcionamento** para abrir o aplicativo com o Windows e ligar
+o agendador automaticamente. O serviço usa as pastas autorizadas na própria automação.
 
 O histórico e os cadastros existentes continuam no mesmo banco de dados.
 Agendas antigas que usavam o nome do projeto continuam resolvendo sua pasta
 e passam a guardar o caminho na próxima edição. Uma agenda antiga com playbook segue
 com o agente e o pedido que ela já tinha, em uma sessão nova.
+
+## Automações de um agente
+
+Em **Quem executa**, escolha um agente do Alvis ou um provedor sem agente. O menu do agente também
+tem **Agendar um pedido**. Com um agente:
+
+- O pedido usa as instruções, o modelo, o esforço, a memória e a pasta atuais do agente. A permissão é
+  a da automação, que começa em somente leitura.
+- A resposta fica em uma conversa do agente: sempre a mesma ou uma nova por execução. Se a conversa for
+  para a Lixeira, a próxima execução abre outra.
+- O pedido entra na fila do agente e segue as regras dela: leituras em paralelo, alterações sozinhas,
+  fila pausada e espera pela cota. `waiting` indica que ele ainda está na fila.
+- Se a execução anterior ainda não terminou, a nova registra `skipped_busy`. Com o agente na Lixeira ou
+  excluído, registra `skipped_agent`.
+- Uma pergunta do agente espera sua resposta no chat. Worktree por execução vale só sem agente.
+
+```text
+python scripts/automations.py agents
+python scripts/automations.py create --name "Resumo" --prompt "Resuma as mudanças" --agent-id <id> --trigger daily --time 09:00 --reuse-session
+```
+
+## Regras das execuções
 
 - **Pré-checagem:** comando de uma linha rodado na pasta antes das execuções agendadas. Código 0
   segue; outro código, erro ou tempo esgotado (padrão 60 s, até 600) registra `skipped_precheck`.

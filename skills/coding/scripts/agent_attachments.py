@@ -17,7 +17,10 @@ class AgentAttachments:
         db.execute('''CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY, agent_id TEXT NOT NULL,
             chat_id TEXT NOT NULL REFERENCES chats(id), name TEXT NOT NULL, path TEXT NOT NULL, size INTEGER NOT NULL)''')
 
-    def attach(self, db, chat, body, remote):
+    def attachment_root(self, agent, temporary):
+        return (self.home / "split-files" / agent if temporary else self.home / "agents" / agent / "attachments").resolve()
+
+    def attach(self, db, chat, body, remote, *, temporary=False):
         from agent_workspace import field
         if remote:
             raise RemoteError('Adicione arquivos pelo aplicativo no computador.')
@@ -33,15 +36,19 @@ class AgentAttachments:
             raise RemoteError('O arquivo cresceu além de 8 MB durante a leitura.')
         identity = uuid.uuid4().hex
         name = re.sub(r'[^\w. -]', '_', source.name)[:120]
-        root = (self.home / 'agents' / chat['agent_id'] / 'attachments' / chat['id'] / identity).resolve()
+        root = (self.attachment_root(chat['agent_id'], temporary) / chat['id'] / identity).resolve()
         root.relative_to(self.home.resolve())
         root.mkdir(parents=True, exist_ok=True)
         target = root / name
         target.write_bytes(content)
-        db.execute('INSERT INTO attachments VALUES(?,?,?,?,?,?)', (identity, chat['agent_id'], chat['id'], name, str(target), len(content)))
+        values = (identity, chat['agent_id'], chat['id'], name, str(target), len(content))
+        if temporary:
+            db.execute('INSERT INTO split_files VALUES(?,?,?,?,?,?,?)', (*values, chat["pid"]))
+        else:
+            db.execute('INSERT INTO attachments VALUES(?,?,?,?,?,?)', values)
         return {'attachment': {'id': identity, 'name': name, 'size': len(content)}}
 
-    def request_attachments(self, db, chat, body, remote):
+    def request_attachments(self, db, chat, body, remote, *, temporary=False):
         selected = body.get('attachments', [])
         if not isinstance(selected, list) or len(selected) > 5 or not all(isinstance(i, str) for i in selected) or len(set(selected)) != len(selected):
             raise RemoteError('Escolha até cinco anexos distintos.')
@@ -49,13 +56,14 @@ class AgentAttachments:
             raise RemoteError('Anexos locais só podem ser enviados pelo computador.')
         result = []
         for identity in selected:
-            row = db.execute('SELECT * FROM attachments WHERE id=? AND chat_id=? AND agent_id=?',
+            table = "split_files" if temporary else "attachments"
+            row = db.execute(f'SELECT * FROM {table} WHERE id=? AND chat_id=? AND agent_id=?',
                              (identity, chat['id'], chat['agent_id'])).fetchone()
             if not row:
                 raise RemoteError('Anexo indisponível nesta conversa.')
             path = Path(row['path'])
             canonical = path.resolve()
-            canonical.relative_to((self.home / 'agents' / chat['agent_id'] / 'attachments').resolve())
+            canonical.relative_to(self.attachment_root(chat['agent_id'], temporary))
             if canonical != path or not path.is_file() or path.stat().st_size > MAX_ATTACHMENT:
                 raise RemoteError('O anexo não está mais disponível.')
             result.append({'id': identity, 'name': row['name'], 'path': row['path'], 'size': row['size'],

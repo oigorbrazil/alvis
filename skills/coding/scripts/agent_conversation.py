@@ -1,4 +1,4 @@
-"""Translate native worker progress and handoff data into Opus conversation state."""
+"""Translate native worker progress and handoff data into Alvis conversation state."""
 import json
 import re
 
@@ -15,7 +15,79 @@ CHECKPOINT_PROMPT = (
 )
 
 
+# How an answer reads in the chat: short and plain, the way Claude writes. The steps already show as one line each.
+WRITING_PROMPT = (
+    "Como escrever no chat do Alvis: comece pela resposta ou pelo resultado, em uma ou duas frases. "
+    "Escreva como quem conversa, com frases curtas e palavras do dia a dia; use termo técnico só quando for preciso "
+    "e explique-o na primeira vez. Antes de cada etapa de trabalho, diga em uma frase o que vai fazer. "
+    "As leituras, comandos e edições já aparecem resumidos na tela: não os descreva de novo. "
+    "No fim, diga o que mudou, o que foi verificado e o que ficou pendente, sem recontar o caminho. "
+    "Prefira parágrafos curtos; títulos, listas e tabelas só quando ajudarem a ler algo longo. "
+    "Cite arquivos e comandos pelo nome, em `código`. Sem preâmbulo, elogio, emojis ou resumo repetido. "
+    "Responda no idioma da pessoa."
+)
+
+
+SUGGESTIONS_PROMPT = (
+    "\nAo concluir um trabalho, inclua no mesmo JSON a chave suggestions com até 3 objetos "
+    '{"title":"ação curta","prompt":"pedido pronto para a pessoa enviar"}. '
+    "Sugira próximos passos diferentes e específicos do resultado, em até 2 frases cada, sem dados sensíveis. "
+    "Não os execute. Omitir se não houver um próximo passo útil ou se o pedido exigir formato exato."
+)
+
+# What a new agent receives by itself. The conversation keeps the short form, which also makes sense in an app that shows it.
+HELLO = "Apresente-se e pergunte por onde começar."
+HELLO_PROMPT = (
+    "Você acabou de ser criado e esta é a primeira mensagem da conversa. Cumprimente a pessoa em uma frase, "
+    "diga em outra como pode ajudar conforme as suas instruções e pergunte por onde ela quer começar. "
+    "Responda só com esse texto curto, sem título e sem citar este pedido. "
+    "Não use ferramentas, não leia arquivos e não comece nenhum trabalho antes da resposta. "
+    "Ao final, acrescente <opus-checkpoint> seguido de um objeto JSON com a chave suggestions, uma lista de exatamente 3 "
+    'primeiros pedidos diferentes, simples e próprios do seu papel, no formato {"title":"ação em até 6 palavras",'
+    '"prompt":"pedido pronto para a pessoa enviar"}, e feche com </opus-checkpoint>. '
+    "Cada pedido precisa funcionar enviado sozinho, sem lacunas: se faltar um texto ou um dado, o pedido diz para você perguntar."
+)
+
+
+def suggestions(items):
+    """A model can propose plain draft text only, never a tool call, permission or destination."""
+    if not isinstance(items, list):
+        return []
+    found, seen = [], set()
+    for item in items[:12]:
+        if not isinstance(item, dict) or not all(isinstance(item.get(k), str) for k in ("title", "prompt")):
+            continue
+        title, prompt = (" ".join(item[k].split()) for k in ("title", "prompt"))
+        if not 1 <= len(title) <= 72 or not 1 <= len(prompt) <= 480 or prompt.casefold() in seen:
+            continue
+        if any(ord(c) < 32 or 0xD800 <= ord(c) <= 0xDFFF for c in title + prompt):
+            continue
+        found.append({"title": title, "prompt": prompt})
+        seen.add(prompt.casefold())
+        if len(found) == 3:
+            break
+    return found
+
+
+# Sessions started before the chat had its own rules still end replies with the worker handoff.
+HANDOFF_TAIL = re.compile(
+    r"(?:\A|\n)[\s>*_`#-]*STATUS[*_`]*[ \t]*:[*_` \t]*(?:DONE_WITH_CONCERNS|DONE|BLOCKED|NEEDS_CONTEXT)[*_`. \t\r]*"
+    r"(?:\n[\s>*_`#-]*SUMMARY[*_`]*[ \t]*:[*_` \t]*([^\n]*))?\s*\Z", re.IGNORECASE)
+
+
+def without_handoff(text):
+    match = HANDOFF_TAIL.search(text or "")
+    if not match:
+        return text
+    return text[:match.start()].rstrip() or (match.group(1) or "").strip(" *_`\r")
+
+
 def split_result(text):
+    text, report = split_checkpoint(without_handoff(text))
+    return without_handoff(text), report
+
+
+def split_checkpoint(text):
     visible, marker, tail = (text or "").rpartition(CHECKPOINT_MARKER)
     if not marker or not tail.strip().endswith("</opus-checkpoint>"):
         return text, {}
@@ -25,10 +97,11 @@ def split_result(text):
         return text, {}
     if not isinstance(data, dict):
         return text, {}
-    return visible.rstrip(), {
-        key: value.strip()[:3000] for key, value in data.items()
-        if key in CHECKPOINT_FIELDS[1:] and isinstance(value, str) and value.strip()
-    }
+    report = {key: value.strip()[:3000] for key, value in data.items()
+              if key in CHECKPOINT_FIELDS[1:] and isinstance(value, str) and value.strip()}
+    if followups := suggestions(data.get("suggestions")):
+        report["suggestions"] = followups
+    return visible.rstrip(), report
 
 
 def merge_lines(original, additions, limit=3000):
@@ -41,9 +114,9 @@ def worker_events(folder):
     return [event for event in json_values(raw or "", "jsonl") if isinstance(event, dict)]
 
 
-def live_progress(folder):
-    """Expose assistant text and stage labels, never raw tool output or reasoning."""
-    visible, activity = [], ""
+def live_text(folder):
+    """Return the assistant text written so far, never raw tool output or reasoning."""
+    visible = []
     codex_partial = {}
     block_open = False
     for event in worker_events(folder):
@@ -60,9 +133,6 @@ def live_progress(folder):
                 visible.append(item["text"])
                 if isinstance(item.get("id"), str):
                     codex_partial.pop(item["id"], None)
-            elif match in ("command_execution", "file_change", "mcp_tool_call", "web_search"):
-                activity = {"command_execution": "Executando comando", "file_change": "Alterando arquivos",
-                            "mcp_tool_call": "Usando ferramenta", "web_search": "Consultando documentação"}[match]
         elif kind == "assistant":
             if block_open and visible:
                 visible.pop()  # Claude's completed assistant event also carries the streamed text.
@@ -70,9 +140,12 @@ def live_progress(folder):
             text = text_from_value(event)
             if text:
                 visible.append(text)
-            if isinstance(event.get("message"), dict) and any(isinstance(block, dict) and block.get("type") == "tool_use"
-                       for block in (event["message"].get("content") or [])):
-                activity = "Usando ferramenta"
+        elif event.get("event") == "step_update":
+            # Antigravity's stream-json: each answer step arrives in pieces, numbered by step_index.
+            step = event.get("step_update")
+            if isinstance(step, dict) and step.get("step_type") == "agent_response" and isinstance(step.get("text_delta"), str):
+                key = f"agy:{step.get('conversation_id')}:{step.get('step_index')}"
+                codex_partial[key] = (codex_partial.get(key, "") + step["text_delta"])[-12000:]
         elif kind == "stream_event":
             inner = event.get("event") or {}
             if not isinstance(inner, dict):
@@ -84,7 +157,7 @@ def live_progress(folder):
                     block_open = True
                 visible[-1] += delta["text"]
     text = "\n\n".join([*visible, *codex_partial.values()])[-12000:]
-    return text.split(CHECKPOINT_MARKER, 1)[0], activity
+    return without_handoff(text.split(CHECKPOINT_MARKER, 1)[0])
 
 
 def context_progress(folder):

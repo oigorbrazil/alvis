@@ -1,12 +1,12 @@
 {
   "name": "coding",
   "interface": {
-    "displayName": "Coding Opus"
+    "displayName": "Alvis"
   },
   "plugins": [
     {
       "name": "coding",
-      "version": "62.0.0",
+      "version": "63.0.0",
       "description": "Global second brain, shared chat memory, and economical single-agent work.",
       "source": {
         "source": "local",

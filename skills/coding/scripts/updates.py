@@ -1,4 +1,4 @@
-"""Check whether the installed Coding Opus skill matches the latest one on GitHub.
+"""Check whether the installed Alvis skill matches the latest one on GitHub.
 
 The installed copy does not record the commit it came from, and the version number does not change
 on every commit, so this compares content: GitHub's tree for skills/coding on main lists a git blob
@@ -20,7 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-REPOSITORY = "oigorbrazil/coding-opus"
+REPOSITORY = "oigorbrazil/alvis"
 BRANCH = "main"
 PREFIX = "skills/coding/"
 API = "https://api.github.com/repos/" + REPOSITORY
@@ -28,10 +28,10 @@ RAW = "https://raw.githubusercontent.com/" + REPOSITORY
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 LOCAL_BUILD_FILE = ".coding-opus-local-build.json"
 INSTALLER_BUILD_FILE = ".coding-opus-installer"
-INSTALLER_MESSAGE = "Para atualizar esta instalação, execute um instalador mais recente do Coding Opus."
-LOCAL_BUILD_MESSAGE = "Esta instalação acompanha um build local do Coding Opus. Atualize a partir do repositório local."
+INSTALLER_MESSAGE = "Para atualizar esta instalação, execute um instalador mais recente do Alvis."
+LOCAL_BUILD_MESSAGE = "Esta instalação acompanha um build local do Alvis. Atualize a partir do repositório local."
 UPDATE_HOWTO = (
-    "Para atualizar, rode de novo `npx skills add oigorbrazil/coding-opus --skill coding -g`; "
+    "Para atualizar, rode de novo `npx skills add oigorbrazil/alvis --skill coding -g`; "
     "com o plugin do Claude Code, atualize o marketplace em /plugin."
 )
 
@@ -53,7 +53,7 @@ def same_file(data, remote_sha):
 
 def fetch_json(url, timeout=10):
     request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
-                                                   "User-Agent": "coding-opus-update-check"})
+                                                   "User-Agent": "alvis-update-check"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.load(response)
@@ -74,7 +74,7 @@ def local_version(root=SKILL_ROOT):
 
 
 def fetch_bytes(url, timeout=30):
-    request = urllib.request.Request(url, headers={"User-Agent": "coding-opus-update-check"})
+    request = urllib.request.Request(url, headers={"User-Agent": "alvis-update-check"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return response.read()

@@ -1,87 +1,96 @@
 using System.Text.Json.Nodes;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 
-namespace OpusAgent.Native;
+namespace Alvis.Native;
 public partial class MainWindow
 {
- readonly HashSet<string> expandedChatActivities=new();
  static void GhostSelect(ComboBox box){box.Background=Brushes.Transparent;box.BorderThickness=new Thickness(0);box.MinHeight=32;box.MinWidth=0;box.FontSize=12.5;box.Margin=new Thickness(0);box.Padding=new Thickness(8,5,4,5);}
- static Border ComposerCard(UIElement content)=>new(){Child=content,Background=Tone("InputSurface"),BorderBrush=Tone("Edge"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(20),Padding=new Thickness(12,10,10,10)};
- static Grid PromptField(TextBox field,string placeholder)
+ static Border ComposerCard(UIElement content)=>new(){Child=content,Background=Tone("Composer"),BorderBrush=Tone("Selection"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(13),Padding=new Thickness(9,6,8,6)};
+ static Grid PromptField(TextBox field,string placeholder,double fontSize=14)
  {
   field.Margin=new Thickness(0,0,0,6);field.Padding=new Thickness(6,5,6,5);field.Background=Brushes.Transparent;field.BorderThickness=new Thickness(0);
-  var hint=Muted(placeholder,15);hint.Margin=new Thickness(9,6,0,0);hint.VerticalAlignment=VerticalAlignment.Top;hint.IsHitTestVisible=false;
+  var hint=Muted(placeholder,fontSize);hint.Margin=new Thickness(9,6,0,0);hint.VerticalAlignment=VerticalAlignment.Top;hint.IsHitTestVisible=false;
   void Toggle()=>hint.Visibility=field.Text.Length==0?Visibility.Visible:Visibility.Collapsed;field.TextChanged+=(_,_)=>Toggle();Toggle();
   var host=new Grid();host.Children.Add(field);host.Children.Add(hint);return host;
  }
  Button SendButton(string title,Func<Task> action)
  {
-  var button=IconButton("send",title,action,34);button.Content=Symbol("send",17,Tone("PrimaryText"));button.Background=Tone("Primary");Corner.SetRadius(button,new CornerRadius(17));return button;
+  var button=IconButton("send",title,action,28);button.Content=Symbol("send",16,Tone("PrimaryText"));button.Background=Tone("Primary");Corner.SetRadius(button,new CornerRadius(8));return button;
  }
+ // The message alone in the card. A short one shares the line with the buttons; with more lines, files or in a new conversation it goes above them.
  Border ChatComposer()
  {
-  var field=prompt!;field.MinHeight=44;field.MaxHeight=180;field.FontSize=15;
-  var owner=Rows(projectData,"profiles").FirstOrDefault(x=>S(x,"id")==agent);var input=PromptField(field,"Mensagem para "+S(owner,"name"));
-  stopButton!.Content=Symbol("stop",14,Tone("Ink"));stopButton.Width=stopButton.Height=34;stopButton.Padding=new Thickness(0);stopButton.HorizontalContentAlignment=HorizontalAlignment.Center;stopButton.Margin=new Thickness(0,0,6,0);stopButton.ToolTip="Interromper execução";Corner.SetRadius(stopButton,new CornerRadius(17));
-  var attach=IconButton("plus","Anexar arquivos · até 5 arquivos de 8 MB",AttachFiles,32);
-  GhostSelect(provider!);GhostSelect(model!);provider!.Width=model!.Width=double.NaN;provider.MaxWidth=210;model.MaxWidth=190;provider.ToolTip="Agente do próximo pedido";model.ToolTip="Modelo do próximo pedido";
-  var options=ComposerOptions();
-  var choices=new Grid{HorizontalAlignment=HorizontalAlignment.Left};for(int i=0;i<4;i++)choices.ColumnDefinitions.Add(new ColumnDefinition{Width=i<2?GridLength.Auto:new GridLength(1,GridUnitType.Star)});
-  foreach(var (control,column) in new (UIElement,int)[]{(attach,0),(options,1),(provider,2),(model,3)}){Grid.SetColumn(control,column);choices.Children.Add(control);}
-  var submit=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};submit.Children.Add(stopButton);submit.Children.Add(send!);
-  var actions=new DockPanel();DockPanel.SetDock(submit,Dock.Right);actions.Children.Add(submit);actions.Children.Add(choices);
+  var field=prompt!;field.MinHeight=32;field.MaxHeight=180;field.FontSize=14;field.VerticalAlignment=VerticalAlignment.Center;
+  var owner=Rows(projectData,"profiles").FirstOrDefault(x=>S(x,"id")==agent);var input=PromptField(field,"Mensagem para "+S(owner,"name"),14);
+  stopButton!.Content=new Border{Width=12,Height=12,CornerRadius=new CornerRadius(3),Background=Tone("Ink")};stopButton.Background=Brushes.Transparent;stopButton.BorderThickness=new Thickness(0);stopButton.Width=stopButton.Height=32;stopButton.Padding=new Thickness(0);stopButton.HorizontalContentAlignment=HorizontalAlignment.Center;stopButton.Margin=new Thickness(0);stopButton.ToolTip="Interromper execução";System.Windows.Automation.AutomationProperties.SetName(stopButton,"Interromper");Corner.SetRadius(stopButton,new CornerRadius(8));
+  var more=IconButton("plus","Anexar arquivos",AttachFiles,32);more.ToolTip="Até 5 arquivos de 8 MB. Também dá para colar ou arrastar.";
+  more.Content=Symbol("plus",17);more.VerticalAlignment=VerticalAlignment.Bottom;more.HorizontalAlignment=HorizontalAlignment.Left;
+  field.Margin=new Thickness(0);field.Padding=new Thickness(4,6,4,4);
+  var (talk,bars)=DictateButton(field,"Ditar a mensagem");send!.Margin=new Thickness(4,2,2,2);
+  var submit=Across(bars,talk,stopButton,send);submit.VerticalAlignment=VerticalAlignment.Bottom;submit.HorizontalAlignment=HorizontalAlignment.Right;
+  var entry=new Grid();foreach(var wide in new[]{false,true,false})entry.ColumnDefinitions.Add(new ColumnDefinition{Width=wide?new GridLength(1,GridUnitType.Star):GridLength.Auto});entry.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});entry.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+  Grid.SetColumn(submit,2);entry.Children.Add(more);entry.Children.Add(submit);entry.Children.Add(input);
+  bool? tall=null;void Arrange()
+  {
+   // It only comes back to one line when the field is empty, so it does not jump while the person writes.
+   bool above=chat==""||selectedAttachments.Count>0||field.Text!=""&&(tall==true||field.LineCount>1||field.Text.Contains('\n'));
+   send.Visibility=activeRequest!=""&&field.Text.Trim()==""&&selectedAttachments.Count==0?Visibility.Collapsed:Visibility.Visible;if(above==tall)return;tall=above;
+   Grid.SetColumn(input,above?0:1);Grid.SetColumnSpan(input,above?3:1);Grid.SetRow(more,above?1:0);Grid.SetRow(submit,above?1:0);field.MinHeight=above?chat==""?64:44:32;field.VerticalAlignment=above?VerticalAlignment.Top:VerticalAlignment.Center;field.Padding=above?new Thickness(6,6,6,4):new Thickness(4,6,4,4);((FrameworkElement)input.Children[1]).Margin=above?new Thickness(11,7,0,0):new Thickness(9,6,0,0);
+  }
+  arrangeComposer=Arrange;field.TextChanged+=(_,_)=>Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,Arrange);
   queuePanel=new StackPanel();lastQueue="";
-  attachmentChips=new StackPanel{Margin=new Thickness(6,0,0,0)};UpdateAttachmentChips();
-  contextUsageLabel=OneLine(Muted("Contexto · medição indisponível",11.5));contextUsageLabel.HorizontalAlignment=HorizontalAlignment.Right;
-  agentQuotaButton=Plain(Muted("Consultando cota…",11.5),"Uso restante do provedor",()=>OpenAgentSettings("usage",quotaProvider:SelectedQuotaProvider()));agentQuotaButton.Padding=new Thickness(6,3,6,3);UpdateQuotaButton();
-  var details=new DockPanel{Margin=new Thickness(8,5,14,0)};DockPanel.SetDock(agentQuotaButton,Dock.Left);details.Children.Add(agentQuotaButton);details.Children.Add(contextUsageLabel);
-  var footer=new Border{Child=Stack(queuePanel,ComposerCard(Stack(input,attachmentChips,actions)),details),MaxWidth=780,HorizontalAlignment=HorizontalAlignment.Stretch,Margin=new Thickness(24,8,24,10)};
-  footer.SizeChanged+=(_,_)=>{bool compact=footer.ActualWidth<520;field.MaxHeight=compact?110:180;provider.MaxWidth=compact?118:210;model.MaxWidth=compact?110:190;if(queueScroll is not null)queueScroll.MaxHeight=compact?100:180;};return footer;
+  attachmentChips=new WrapPanel{Margin=new Thickness(5,0,0,0)};UpdateAttachmentChips();Arrange();
+  var card=ComposerCard(Stack(attachmentChips,entry));card.Padding=new Thickness(6);
+  var footer=new Border{Child=Stack(queuePanel,card,ComposerBar()),MaxWidth=768,HorizontalAlignment=HorizontalAlignment.Stretch,Margin=new Thickness(24,8,24,10)};
+  footer.SizeChanged+=(_,_)=>{bool compact=footer.ActualWidth<520;FitComposer(composerBar is null?footer.ActualWidth:composerBar.ActualWidth);field.MaxHeight=compact?110:180;if(queueScroll is not null)queueScroll.MaxHeight=compact?100:180;};return footer;
  }
- // The current permission is always readable on the button; folder and context renewal sit behind it.
- Button ComposerOptions()
+ Action? arrangeComposer;
+ // Speech goes to the field. While it listens, the bars show that the voice arrives and the same button stops.
+ (Button Talk,ContentControl Bars) DictateButton(TextBox input,string name)
  {
-  var text=OneLine(Label("Somente leitura",12.5));var icon=new ContentControl{Focusable=false,VerticalAlignment=VerticalAlignment.Center};
-  var line=new StackPanel{Orientation=Orientation.Horizontal};line.Children.Add(icon);text.Margin=new Thickness(6,0,5,0);line.Children.Add(text);line.Children.Add(Symbol("chevron-down",11));
-  var button=Plain(line,"Permissão do próximo pedido",()=>Task.CompletedTask);button.Padding=new Thickness(8,6,8,6);button.ToolTip="Permissão, pasta e renovação do contexto";
-  folderPicker!.Margin=new Thickness(0,6,0,0);folderPicker.FontSize=13;
-  var folder=Stack(Muted("Pasta deste chat",12),folderPicker);folder.Margin=new Thickness(0,0,0,10);
-  var writeNote=Muted("O agente pode criar e editar arquivos na pasta.",12);writeNote.Margin=new Thickness(27,-4,0,6);var resetNote=Muted("Inicia uma sessão nova no provedor com o resumo do agente.",12);resetNote.Margin=new Thickness(27,-4,0,2);
-  var body=Stack(folder,write!,writeNote,reset!,resetNote);body.Width=282;
-  var popup=new System.Windows.Controls.Primitives.Popup{PlacementTarget=button,Placement=System.Windows.Controls.Primitives.PlacementMode.Top,VerticalOffset=-6,StaysOpen=false,AllowsTransparency=true,Child=new Border{Child=body,Background=Tone("Popup"),BorderBrush=Tone("Edge"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(12),Padding=new Thickness(16,14,16,12)}};
-  composerOptionsPopup=popup;TextBlock.SetForeground(body,Tone("Ink"));
-  popup.KeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;popup.IsOpen=false;button.Focus();}};popup.Opened+=(_,_)=>write!.Focus();
-  var closed=DateTime.MinValue;popup.Closed+=(_,_)=>closed=DateTime.UtcNow;button.Click+=(_,_)=>{if((DateTime.UtcNow-closed).TotalMilliseconds>250)popup.IsOpen=true;};
-  void Update(){bool edits=write!.IsChecked==true;text.Text=(edits?"Pode alterar arquivos":"Somente leitura")+(reset!.IsChecked==true?" · novo contexto":"");text.Foreground=edits?Tone("Accent"):Tone("Ink");icon.Content=Symbol(edits?"pencil":"shield",14,edits?Tone("Accent"):Tone("Muted"));System.Windows.Automation.AutomationProperties.SetHelpText(button,text.Text);}
-  foreach(var box in new[]{write!,reset!}){box.Checked+=(_,_)=>Update();box.Unchecked+=(_,_)=>Update();}Update();return button;
+  var bars=new ContentControl{Focusable=false,VerticalAlignment=VerticalAlignment.Center};Button talk=null!;bool hears=VoiceModel.Ready||Smoke;
+  void Hearing(bool on){bars.Content=on?voiceBars=new(Tone("Accent"),false):null;talk.Content=Symbol(on?"stop":"mic",on?14:17);var title=on?"Parar de ouvir":name;talk.ToolTip=title;System.Windows.Automation.AutomationProperties.SetName(talk,title);}
+  async Task Talk(){if(hears){_=Dictate(input,Hearing);return;}voiceTab="audio";await Navigate("Voz");}
+  talk=IconButton("mic",hears?name:"Preparar a voz",Talk,32);return(talk,bars);
  }
- System.Windows.Controls.Primitives.Popup? composerOptionsPopup;
+ // What the person said, in the colour of the pet of who answers. It follows the pet when the person changes it, and the theme.
+ Border AskBubble(string text,string owner,string name)
+ {
+  var request=ReadableText(text);request.FontSize=14;request.SetResourceReference(TextBox.FontFamilyProperty,"ChatFont");string key=PetKey(owner);
+  var bubble=new Border{Child=Emoji.Selectable(request),Background=AskTone(owner),Padding=new Thickness(16,10,16,10),CornerRadius=new CornerRadius(12),HorizontalAlignment=HorizontalAlignment.Right};
+  void Changed(string who,PetLook look){if(who==key)bubble.Background=AskTone(owner);}
+  bubble.Loaded+=(_,_)=>{bubble.Background=AskTone(owner);agentLookChanged+=Changed;};bubble.Unloaded+=(_,_)=>agentLookChanged-=Changed;
+  AutomationProperties.SetName(bubble,name);return bubble;
+ }
+ // An ice white pet has no colour to give: the bubble stays grey.
+ SolidColorBrush AskTone(string owner)
+ {
+  var look=LookFor(owner);if(owner==""||look.Coat=="ice"||SystemParameters.HighContrast)return Tone("Bubble");
+  return NativeTheme.Follow(new(Mix(Tone("Bubble").Color,look.Tint,NativeTheme.Dark?.3:.42)),()=>AskTone(owner));
+ }
  UIElement ChatTurn(JsonNode turn)
  {
-  var request=ReadableText(S(turn,"prompt"));request.FontSize=15;var userBubble=new Border{Child=request,Background=Tone("Bubble"),Padding=new Thickness(15,10,15,10),CornerRadius=new CornerRadius(18),MaxWidth=600,HorizontalAlignment=HorizontalAlignment.Right};
-  System.Windows.Automation.AutomationProperties.SetName(userBubble,"Sua mensagem");
-  var user=Stack(userBubble);user.Margin=new Thickness(0,12,0,26);
-  foreach(var file in Rows(turn,"attachments")){var name=Muted("Anexo · "+S(file,"name"),12);name.HorizontalAlignment=HorizontalAlignment.Right;name.Margin=new Thickness(0,6,0,0);user.Children.Add(name);}
-  var response=S(turn,"result");if(response=="")response=S(turn,"partial");var error=S(turn,"error");var activity=S(turn,"activity");var state=S(turn,"state");bool working=state is "starting" or "running" or "stopping" or "needs_input";
+  var userBubble=AskBubble(S(turn,"prompt"),agent,"Sua mensagem");userBubble.MaxWidth=600;
+  bool continued=S(turn,"continued")!="";
+  var user=continued?Stack(Muted("Continuando com "+ProviderName(S(turn,"provider")),12)):Stack(userBubble);user.Margin=new Thickness(0,10,0,continued?12:18);
+  if(True(turn,"hello"))user=new StackPanel();else if(!continued)foreach(var file in Rows(turn,"attachments")){var name=Muted("Anexo · "+S(file,"name"),12);name.HorizontalAlignment=HorizontalAlignment.Right;name.Margin=new Thickness(0,6,0,0);user.Children.Add(name);}
+  if(!continued&&!True(turn,"hello")){user.Background=Brushes.Transparent;user.Margin=new Thickness(0,10,0,4);user.Children.Add(RequestTools(turn,user));}
+  var response=AnswerOf(turn);var error=S(turn,"error");var state=S(turn,"state");bool working=state is "starting" or "running" or "stopping" or "needs_input";
   var body=new StackPanel();
-  if(activity!=""){var turnId=S(turn,"id");var detail=new Expander{Header=Muted("Atividade do agente",12.5),Content=ReadableText(activity),Margin=new Thickness(0,0,0,12),IsExpanded=expandedChatActivities.Contains(turnId)};detail.Expanded+=(_,_)=>expandedChatActivities.Add(turnId);detail.Collapsed+=(_,_)=>expandedChatActivities.Remove(turnId);System.Windows.Automation.AutomationProperties.SetName(detail,"Atividade do agente");body.Children.Add(detail);}
-  if(working)body.Children.Add(WorkingLine(StateName(state)));
-  if(response!="")body.Children.Add(MarkdownView.Render(response));
+  AddFlow(body,turn);
+  // While the agent writes, the answer comes out word by word.
+  if(response!=""){var typed=Typed(turn,response,working);var text=MarkdownView.Render(typed,chat:true);body.Children.Add(text);if(typed.Length<response.Length)KeepTyping(S(turn,"id"),body,text,response);}
+  AddActivity(body,turn,agent,"");
   if(error!=""){var failure=ReadableText(error);failure.Foreground=Tone("Ink");body.Children.Add(Card(Stack(Label("Não foi possível concluir",13,true),failure),"Pane",14,12));}
-  if(response==""&&error==""&&!working)body.Children.Add(Muted(state=="cancelled"||state=="stopped"?"Execução interrompida.":"Execução encerrada.",13));
-  if(response!=""&&error==""&&state is "cancelled" or "stopped" or "failed")body.Children.Add(Muted(state=="failed"?"Execução falhou.":"Execução interrompida.",12));
-  body.Children.Add(QuestionCards(turn));
-  var tools=new WrapPanel{VerticalAlignment=VerticalAlignment.Center};var text=response;
-  if(text!=""){var copy=IconButton("copy","Copiar resposta",()=>{Clipboard.SetText(text);status.Text="Resposta copiada.";return Task.CompletedTask;},28);copy.Background=Brushes.Transparent;copy.BorderThickness=new Thickness(0);copy.Margin=new Thickness(-6,0,2,0);tools.Children.Add(copy);}
-  var identity=(S(turn,"profile")==""?(S(turn,"provider")=="claude"?"Claude":"Codex"):S(turn,"profile"))+(S(turn,"model")==""?"":" · "+S(turn,"model"));var meta=Muted(identity,11);meta.Margin=new Thickness(5,0,8,0);meta.VerticalAlignment=VerticalAlignment.Center;tools.Children.Add(meta);var stamp=Muted(DateLabel(S(turn,"created"),true),11);stamp.VerticalAlignment=VerticalAlignment.Center;tools.Children.Add(stamp);
-  var reply=Stack(body,tools);reply.Margin=new Thickness(0,0,0,26);return Stack(user,reply);
- }
- UIElement WorkingLine(string text)
- {
-  var face=Avatar(Rows(projectData,"profiles").FirstOrDefault(x=>S(x,"id")==agent),24);
-  if(SystemParameters.ClientAreaAnimation&&!args.Contains("--smoke"))face.BeginAnimation(OpacityProperty,new System.Windows.Media.Animation.DoubleAnimation(1,.45,TimeSpan.FromMilliseconds(900)){AutoReverse=true,RepeatBehavior=System.Windows.Media.Animation.RepeatBehavior.Forever,EasingFunction=new System.Windows.Media.Animation.SineEase()});
-  var label=Muted(text+"…",13);label.Margin=new Thickness(10,0,0,0);var line=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,2,0,12)};line.Children.Add(face);line.Children.Add(label);return line;
+  bool limited=turn["limit"] is not null;if(limited)body.Children.Add(LimitCard(turn));
+  if(response==""&&error==""&&!working&&!limited&&S(turn,"task")=="")body.Children.Add(Muted(state=="cancelled"||state=="stopped"?"Execução interrompida.":"Execução encerrada.",13));
+  if(response!=""&&error==""&&!limited&&state is "cancelled" or "stopped" or "failed")body.Children.Add(Muted(state=="failed"?"Execução falhou.":"Execução interrompida.",12));
+  body.Children.Add(QuestionCards(turn));if(S(turn,"task")!="")body.Children.Add(TaskCard(turn));
+  if(S(turn,"id")==lastTurnId&&!working)body.Children.Add(FirstRequests(turn));
+  var reply=Stack(body);reply.Background=Brushes.Transparent;if(!working)reply.Children.Add(AnswerTools(turn,reply));
+  reply.Margin=new Thickness(0,0,0,6);return Stack(user,reply);
  }
 }

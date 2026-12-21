@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Alvis</AssemblyName>
+    <RootNamespace>Alvis.Mac</RootNamespace>
+    <Version>0.1.0</Version>
+    <Product>Alvis</Product>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!-- The checks are a project of their own, inside this folder. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2"/>
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2"/>
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2"/>
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The connection to the local service is the same one of the Windows app. -->
+    <Compile Include="../native-desktop/LocalApi.cs" Link="LocalApi.cs"/>
+    <AvaloniaResource Include="../native-desktop/Fonts/*.ttf" Link="Assets/Fonts/%(Filename)%(Extension)"/>
+    <AvaloniaResource Include="../mobile/android/res/drawable/alvis.png" Link="Assets/alvis.png"/>
+    <InternalsVisibleTo Include="Alvis.Mac.Checks"/>
+  </ItemGroup>
+</Project>

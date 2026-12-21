@@ -1,0 +1,17 @@
+:root{color-scheme:light dark;--fundo:#f7f7f2;--tinta:#1d2420;--fraco:#5c665f;--linha:#d9ddd4;--verde:#17794a}
+@media (prefers-color-scheme:dark){:root{--fundo:#141715;--tinta:#eef2ec;--fraco:#a2ada4;--linha:#2c332e;--verde:#5fcf93}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fundo);color:var(--tinta);font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+header,main,footer{max-width:1080px;margin:auto;padding:0 28px}
+header{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:end;padding-block:40px 28px}
+h1{margin:0;font-size:34px;font-weight:650;letter-spacing:-.02em}
+p{margin:4px 0 0;color:var(--fraco)}
+button{border:1px solid var(--linha);border-radius:10px;padding:9px 16px;background:none;color:inherit;font:inherit;cursor:pointer}
+button:disabled{opacity:.6}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));border-block:1px solid var(--linha)}
+section{padding:24px 24px 24px 0}
+h2{margin:0;font-size:15px;font-weight:500;color:var(--fraco)}
+strong{display:block;font-size:38px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+svg{display:block;width:100%;height:64px;margin-top:14px;overflow:visible}
+path{fill:none;stroke:var(--verde);stroke-width:2;vector-effect:non-scaling-stroke}
+footer{padding-block:20px 40px;color:var(--fraco);font-size:14px}

@@ -13,9 +13,20 @@ sys.path.insert(0, str(APP / "coding" / "scripts"))
 import opus_components
 from desktop_editor import atomic_write
 from orchestrate import default_policy_path
+import state_home
+
+
+def use_new_names():
+    """Copy what is in the folders of the former names. If it fails, Alvis goes on with the old ones, and setup with the rest."""
+    for step in (state_home.move_state, state_home.move_preferences, state_home.pause_hidden_schedules):
+        try:
+            step()
+        except Exception as error:
+            print(f"{step.__name__}: {error}", file=sys.stderr)
 
 
 def configure(install_skills=True):
+    use_new_names()
     if install_skills:
         for name in opus_components.REPOS:
             opus_components.manage(name, "install")
